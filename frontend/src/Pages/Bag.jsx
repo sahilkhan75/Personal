@@ -27,8 +27,6 @@ export default function Bag() {
         updateQuantity,
     } = useCart();
 
-    // 4B offers free shipping on every order.
-    const shipping = 0;
     const total = subtotal;
 
     return (
@@ -73,96 +71,118 @@ export default function Bag() {
                             <span>PRICE</span>
                         </div>
 
-                        {cartItems.map((item) => (
-                            <article
-                                className="bag-item"
-                                key={`${item.id}-${item.size || "M"}`}
-                            >
-                                <Link
-                                    to={`/product/${item.id}`}
-                                    className="bag-item-image-link"
-                                >
-                                    <img
-                                        src={
-                                            item.images?.[0] ||
-                                            item.image
-                                        }
-                                        alt={item.name}
-                                        className="bag-item-image"
-                                    />
-                                </Link>
+                        {cartItems.map((item) => {
+                            const selectedColor =
+                                item.selectedColor ||
+                                item.color ||
+                                "Default";
 
-                                <div className="bag-item-info">
+                            const selectedSize = item.size || "M";
+
+                            const itemKey = [
+                                item.id,
+                                selectedColor,
+                                selectedSize,
+                            ].join("-");
+
+                            return (
+                                <article
+                                    className="bag-item"
+                                    key={itemKey}
+                                >
                                     <Link
                                         to={`/product/${item.id}`}
-                                        className="bag-item-name"
+                                        className="bag-item-image-link"
                                     >
-                                        {item.name}
+                                        <img
+                                            src={
+                                                item.images?.[0] ||
+                                                item.image
+                                            }
+                                            alt={item.name}
+                                            className="bag-item-image"
+                                        />
                                     </Link>
 
-                                    <p className="bag-item-category">
-                                        {item.category}
-                                    </p>
+                                    <div className="bag-item-info">
+                                        <Link
+                                            to={`/product/${item.id}`}
+                                            className="bag-item-name"
+                                        >
+                                            {item.name}
+                                        </Link>
 
-                                    <p className="bag-item-size">
-                                        SIZE: {item.size || "M"}
-                                    </p>
+                                        <p className="bag-item-category">
+                                            {item.category}
+                                        </p>
 
-                                    <div className="bag-quantity-control">
+                                        <p className="bag-item-size">
+                                            COLOR: {selectedColor}
+                                        </p>
+
+                                        <p className="bag-item-size">
+                                            SIZE: {selectedSize}
+                                        </p>
+
+                                        <div className="bag-quantity-control">
+                                            <button
+                                                type="button"
+                                                aria-label="Decrease quantity"
+                                                disabled={item.quantity <= 1}
+                                                onClick={() =>
+                                                    updateQuantity(
+                                                        item.id,
+                                                        selectedSize,
+                                                        item.quantity - 1,
+                                                        selectedColor
+                                                    )
+                                                }
+                                            >
+                                                <Minus size={13} />
+                                            </button>
+
+                                            <span>{item.quantity}</span>
+
+                                            <button
+                                                type="button"
+                                                aria-label="Increase quantity"
+                                                onClick={() =>
+                                                    updateQuantity(
+                                                        item.id,
+                                                        selectedSize,
+                                                        item.quantity + 1,
+                                                        selectedColor
+                                                    )
+                                                }
+                                            >
+                                                <Plus size={13} />
+                                            </button>
+                                        </div>
+
                                         <button
                                             type="button"
-                                            aria-label="Decrease quantity"
-                                            disabled={item.quantity <= 1}
+                                            className="bag-remove-button"
                                             onClick={() =>
-                                                updateQuantity(
+                                                removeFromBag(
                                                     item.id,
-                                                    item.size || "M",
-                                                    item.quantity - 1
+                                                    selectedSize,
+                                                    selectedColor
                                                 )
                                             }
                                         >
-                                            <Minus size={13} />
-                                        </button>
-
-                                        <span>{item.quantity}</span>
-
-                                        <button
-                                            type="button"
-                                            aria-label="Increase quantity"
-                                            onClick={() =>
-                                                updateQuantity(
-                                                    item.id,
-                                                    item.size || "M",
-                                                    item.quantity + 1
-                                                )
-                                            }
-                                        >
-                                            <Plus size={13} />
+                                            <Trash2 size={13} />
+                                            REMOVE
                                         </button>
                                     </div>
 
-                                    <button
-                                        type="button"
-                                        className="bag-remove-button"
-                                        onClick={() =>
-                                            removeFromBag(
-                                                item.id,
-                                                item.size || "M"
-                                            )
-                                        }
-                                    >
-                                        <Trash2 size={13} />
-                                        REMOVE
-                                    </button>
-                                </div>
-
-                                <span className="bag-item-price">
-                                    {formatPrice(
-                                        item.price * item.quantity
-                                    )}
-                                </span>
-                            </article>
-                        ))}
+                                    <span className="bag-item-price">
+                                        {formatPrice(
+                                            item.price * item.quantity
+                                        )}
+                                    </span>
+                                </article>
+                            );
+                        })}
 
                         <Link
                             to="/shop"

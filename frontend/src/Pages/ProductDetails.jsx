@@ -13,9 +13,7 @@ import {
 import { useCart } from "../context/CartContext.jsx";
 import { useWishlist } from "../context/WishlistContext.jsx";
 import { useProducts } from "../context/ProductContext.jsx";
-
-
-const sizes = ["S", "M", "L", "XL"];
+import { PRODUCT_SIZES, PRODUCT_STATUSES } from "../data/products.js";
 
 const formatPrice = (price) =>
     new Intl.NumberFormat("en-IN", {
@@ -26,60 +24,20 @@ const formatPrice = (price) =>
 
 export default function ProductDetails() {
     const { id } = useParams();
+
     const { addToBag } = useCart();
     const { isWishlisted, toggleWishlist } = useWishlist();
     const { products } = useProducts();
-
 
     const product = products.find(
         (item) => String(item.id) === String(id)
     );
 
     const [selectedImage, setSelectedImage] = useState(0);
+    const [selectedColor, setSelectedColor] = useState("");
     const [selectedSize, setSelectedSize] = useState("");
     const [quantity, setQuantity] = useState(1);
     const [message, setMessage] = useState("");
-
-    // Always derive the heart state from the shared wishlist context.
-    const saved = product ? isWishlisted(product.id) : false;
-
-    function handleToggleWishlist() {
-        if (!product) return;
-
-        toggleWishlist({
-            ...product,
-            image: product.images[0],
-        });
-    }
-
-    function handleAddToBag() {
-        if (!product) return;
-
-        if (product.badge === "COMING SOON") {
-            setMessage("This product is coming soon.");
-            return;
-        }
-
-        if (!selectedSize) {
-            setMessage("Please select your size first.");
-            return;
-        }
-
-        addToBag(
-            {
-                ...product,
-                image: product.images[0],
-            },
-            selectedSize,
-            quantity
-        );
-
-        setMessage(
-            `${product.name} (Size ${selectedSize}) added to your bag.`
-        );
-    }
-
-
 
     if (!product) {
         return (
@@ -96,6 +54,139 @@ export default function ProductDetails() {
         );
     }
 
+    // Support both the new variant structure and older product records.
+    const variants =
+        product.variants?.length > 0
+            ? product.variants
+            : [
+                {
+                    color: product.color || "Default",
+                    image: product.image || "",
+                    images: product.images || [],
+                    sizes: PRODUCT_SIZES.map((size) => ({
+                        size,
+                        stock: null,
+                    })),
+                },
+            ];
+
+    const selectedVariant =
+        variants.find(
+            (variant) => variant.color === selectedColor
+        ) || variants[0];
+
+    const variantImages =
+        selectedVariant.images?.length > 0
+            ? selectedVariant.images
+            : selectedVariant.image
+                ? [selectedVariant.image]
+                : product.images?.length > 0
+                    ? product.images
+                    : [product.image].filter(Boolean);
+
+    const currentImage =
+        variantImages[selectedImage] || variantImages[0] || "";
+
+    const availableSizes =
+        selectedVariant.sizes?.length > 0
+            ? selectedVariant.sizes
+            : PRODUCT_SIZES.map((size) => ({
+                size,
+                stock: null,
+            }));
+
+    const selectedSizeData = availableSizes.find(
+        (item) => item.size === selectedSize
+    );
+
+    const selectedStock = selectedSizeData?.stock ?? null;
+
+    const isActive = product.status === PRODUCT_STATUSES.ACTIVE;
+
+    const isVariantOutOfStock =
+        availableSizes.length > 0 &&
+        availableSizes.every(
+            (item) =>
+                Number.isInteger(item.stock) && item.stock === 0
+        );
+
+    const isUnavailable =
+        !isActive || isVariantOutOfStock;
+
+    // A null stock value means inventory has not been configured.
+    // It is different from zero stock.
+    const maxQuantity =
+        Number.isInteger(selectedStock) && selectedStock >= 0
+            ? Math.min(10, selectedStock)
+            : 10;
+
+    const saved = isWishlisted(product.id);
+
+    function handleToggleWishlist() {
+        toggleWishlist({
+            ...product,
+            color: selectedVariant.color,
+            image: currentImage || product.image,
+            images: variantImages,
+            selectedColor: selectedVariant.color,
+        });
+    }
+
+    function handleColorChange(color) {
+        setSelectedColor(color);
+        setSelectedImage(0);
+        setSelectedSize("");
+        setQuantity(1);
+        setMessage("");
+    }
+
+    function handleSizeChange(size) {
+        setSelectedSize(size);
+        setQuantity(1);
+        setMessage("");
+    }
+
+    function handleAddToBag() {
+        if (!isActive) {
+            setMessage("This product is currently unavailable.");
+            return;
+        }
+
+        if (isVariantOutOfStock) {
+            setMessage("This colour is currently out of stock.");
+            return;
+        }
+
+        if (!selectedSize) {
+            setMessage("Please select your size first.");
+            return;
+        }
+
+        if (selectedStock === 0) {
+            setMessage("This size is currently out of stock.");
+            return;
+        }
+
+        if (quantity < 1 || quantity > maxQuantity) {
+            setMessage("Please select a valid quantity.");
+            return;
+        }
+
+        const cartProduct = {
+            ...product,
+            color: selectedVariant.color,
+            image: currentImage || product.image,
+            images: variantImages,
+            selectedColor: selectedVariant.color,
+        };
+
+        addToBag(cartProduct, selectedSize, quantity);
+
+        setMessage(
+            `${product.name} (${selectedVariant.color}, Size ${selectedSize}) added to your bag.`
+        );
+    }
+
     return (
         <section className="product-detail-page">
             <div className="product-breadcrumb">
@@ -107,33 +198,33 @@ export default function ProductDetails() {
             <div className="product-detail-layout">
                 <div className="detail-gallery">
                     <div className="detail-main-image">
-                        <img
-                            src={
-                                product.images?.[selectedImage] ||
-                                product.image ||
-                                product.images?.[0]
-                            }
-                            alt={`${product.name} — view ${selectedImage + 1}`}
-                            className="h-full w-full object-cover"
-                            onError={(event) => {
-                                event.currentTarget.onerror = null;
-                                event.currentTarget.style.visibility = "hidden";
-                            }}
-                        />
+                        {currentImage && (
+                            <img
+                                src={currentImage}
+                                alt={`${product.name} - ${selectedVariant.color} - view ${selectedImage + 1}`}
+                                className="h-full w-full object-cover"
+                                onError={(event) => {
+                                    event.currentTarget.onerror = null;
+                                    event.currentTarget.style.visibility =
+                                        "hidden";
+                                }}
+                            />
+                        )}
 
                         <span className="detail-image-count">
-                            0{selectedImage + 1} / 0{product.images.length}
+                            {String(selectedImage + 1).padStart(2, "0")} /{" "}
+                            {String(variantImages.length).padStart(2, "0")}
                         </span>
                     </div>
 
                     <div className="detail-thumbnails">
-                        {product.images.map((image, index) => (
+                        {variantImages.map((image, index) => (
                             <button
                                 type="button"
                                 key={`${image}-${index}`}
                                 className={`detail-thumbnail ${selectedImage === index
-                                    ? "thumbnail-active"
-                                    : ""
+                                        ? "thumbnail-active"
+                                        : ""
                                     }`}
                                 onClick={() => setSelectedImage(index)}
                                 aria-label={`View image ${index + 1}`}
@@ -149,7 +240,11 @@ export default function ProductDetails() {
                     <p className="eyebrow">4B STUDIO / FIRST DROP</p>
 
                     <h1>{product.name}</h1>
-                    <p className="detail-color">{product.color}</p>
+
+                    <p className="detail-color">
+                        {selectedVariant.color}
+                    </p>
+
                     <p className="detail-price">
                         {formatPrice(product.price)}
                     </p>
@@ -160,7 +255,7 @@ export default function ProductDetails() {
 
                     <div className="detail-divider" />
 
-                    {/* Shared wishlist state */}
+                    {/* Wishlist */}
                     <button
                         type="button"
                         className={`detail-wishlist-button ${saved ? "is-wishlisted" : ""
@@ -189,31 +284,83 @@ export default function ProductDetails() {
 
                     <div className="detail-divider" />
 
+                    {/* Colour selection */}
+                    <div className="detail-option-heading">
+                        <span>SELECT COLOUR</span>
+                    </div>
+
+                    <div className="size-options">
+                        {variants.map((variant) => (
+                            <button
+                                type="button"
+                                key={variant.color}
+                                className={`size-button ${selectedVariant.color === variant.color
+                                        ? "size-selected"
+                                        : ""
+                                    }`}
+                                onClick={() =>
+                                    handleColorChange(variant.color)
+                                }
+                                aria-pressed={
+                                    selectedVariant.color === variant.color
+                                }
+                            >
+                                {variant.color}
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* Size selection */}
                     <div className="detail-option-heading">
                         <span>SELECT SIZE</span>
                         <span>SIZE GUIDE COMING SOON</span>
                     </div>
 
                     <div className="size-options">
-                        {sizes.map((size) => (
-                            <button
-                                type="button"
-                                key={size}
-                                className={`size-button ${selectedSize === size
-                                    ? "size-selected"
-                                    : ""
-                                    }`}
-                                onClick={() => {
-                                    setSelectedSize(size);
-                                    setMessage("");
-                                }}
-                                aria-pressed={selectedSize === size}
-                            >
-                                {size}
-                            </button>
-                        ))}
+                        {PRODUCT_SIZES.map((size) => {
+                            const sizeData = availableSizes.find(
+                                (item) => item.size === size
+                            );
+
+                            const stock = sizeData?.stock ?? null;
+                            const soldOut = stock === 0;
+
+                            return (
+                                <button
+                                    type="button"
+                                    key={size}
+                                    disabled={soldOut || !isActive}
+                                    className={`size-button ${selectedSize === size
+                                            ? "size-selected"
+                                            : ""
+                                        }`}
+                                    onClick={() =>
+                                        handleSizeChange(size)
+                                    }
+                                    aria-pressed={selectedSize === size}
+                                    aria-label={
+                                        soldOut
+                                            ? `${size}, out of stock`
+                                            : `Select size ${size}`
+                                    }
+                                >
+                                    {size}
+                                </button>
+                            );
+                        })}
                     </div>
 
+                    {selectedSize && (
+                        <p className="detail-tax-note">
+                            {selectedStock === null
+                                ? "Stock quantity not configured yet."
+                                : selectedStock === 0
+                                    ? "This size is out of stock."
+                                    : `${selectedStock} available`}
+                        </p>
+                    )}
+
+                    {/* Quantity */}
                     <div className="detail-option-heading quantity-heading">
                         <span>QUANTITY</span>
                     </div>
@@ -237,10 +384,10 @@ export default function ProductDetails() {
                         <button
                             type="button"
                             aria-label="Increase quantity"
-                            disabled={quantity >= 10}
+                            disabled={quantity >= maxQuantity}
                             onClick={() =>
                                 setQuantity((value) =>
-                                    Math.min(10, value + 1)
+                                    Math.min(maxQuantity, value + 1)
                                 )
                             }
                         >
@@ -248,19 +395,22 @@ export default function ProductDetails() {
                         </button>
                     </div>
 
+                    {/* Add to bag */}
                     <button
                         type="button"
                         className="detail-add-button"
                         onClick={handleAddToBag}
-                        disabled={product.badge === "COMING SOON"}
+                        disabled={isUnavailable}
                     >
                         <ShoppingBag size={17} />
 
-                        {product.badge === "COMING SOON"
-                            ? "COMING SOON"
-                            : `ADD TO BAG — ${formatPrice(
-                                product.price * quantity
-                            )}`}
+                        {!isActive
+                            ? "UNAVAILABLE"
+                            : isVariantOutOfStock
+                                ? "OUT OF STOCK"
+                                : `ADD TO BAG — ${formatPrice(
+                                    product.price * quantity
+                                )}`}
                     </button>
 
                     {message && (
@@ -271,16 +421,22 @@ export default function ProductDetails() {
 
                     <div className="detail-divider" />
 
+                    {/* Product description */}
                     <div className="detail-description">
                         <h2>PRODUCT DETAILS</h2>
+
                         <p>{product.description}</p>
+
                         <p>
                             Fit, fabric composition, GSM and care information
                             will be confirmed for the final production run.
                         </p>
                     </div>
 
-                    <Link to="/#new-arrivals" className="detail-back-link">
+                    <Link
+                        to="/#new-arrivals"
+                        className="detail-back-link"
+                    >
                         <ArrowLeft size={16} />
                         CONTINUE EXPLORING
                         <ArrowRight size={15} />
