@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Plus, MapPin, Pencil, Trash2, Check, X } from "lucide-react";
 
 const STORAGE_KEY = "4b-demo-addresses";
+const DEFAULT_ADDRESS_KEY = "4b-demo-default-address";
 
 const emptyAddress = {
     fullName: "",
@@ -19,9 +20,21 @@ const emptyAddress = {
 function loadAddresses() {
     try {
         const saved = localStorage.getItem(STORAGE_KEY);
-        return saved ? JSON.parse(saved) : [];
-    } catch {
+        const parsed = saved ? JSON.parse(saved) : [];
+
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (error) {
+        console.error("Unable to load saved addresses:", error);
         return [];
+    }
+}
+
+function loadDefaultAddressId() {
+    try {
+        return localStorage.getItem(DEFAULT_ADDRESS_KEY) || null;
+    } catch (error) {
+        console.error("Unable to load default address:", error);
+        return null;
     }
 }
 
@@ -30,20 +43,50 @@ export default function Addresses() {
     const [form, setForm] = useState(emptyAddress);
     const [editingId, setEditingId] = useState(null);
     const [showForm, setShowForm] = useState(false);
-    const [defaultId, setDefaultId] = useState(() => {
-        return localStorage.getItem("4b-demo-default-address") || null;
-    });
+    const [defaultId, setDefaultId] = useState(loadDefaultAddressId);
     const [error, setError] = useState("");
 
+    // Save addresses safely
     useEffect(() => {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(addresses));
+        try {
+            localStorage.setItem(
+                STORAGE_KEY,
+                JSON.stringify(addresses)
+            );
+        } catch (error) {
+            console.error("Unable to save addresses:", error);
+        }
     }, [addresses]);
 
+    // Ensure the default address always exists
     useEffect(() => {
-        if (defaultId) {
-            localStorage.setItem("4b-demo-default-address", defaultId);
-        } else {
-            localStorage.removeItem("4b-demo-default-address");
+        if (addresses.length === 0) {
+            if (defaultId !== null) {
+                setDefaultId(null);
+            }
+
+            return;
+        }
+
+        const defaultExists = addresses.some(
+            (address) => address.id === defaultId
+        );
+
+        if (!defaultExists) {
+            setDefaultId(addresses[0].id);
+        }
+    }, [addresses, defaultId]);
+
+    // Save the default address safely
+    useEffect(() => {
+        try {
+            if (defaultId) {
+                localStorage.setItem(DEFAULT_ADDRESS_KEY, defaultId);
+            } else {
+                localStorage.removeItem(DEFAULT_ADDRESS_KEY);
+            }
+        } catch (error) {
+            console.error("Unable to save default address:", error);
         }
     }, [defaultId]);
 
@@ -141,11 +184,6 @@ export default function Addresses() {
         setAddresses((previous) =>
             previous.filter((address) => address.id !== id)
         );
-
-        if (defaultId === id) {
-            const nextAddress = addresses.find((address) => address.id !== id);
-            setDefaultId(nextAddress?.id || null);
-        }
     };
 
     const makeDefault = (id) => {

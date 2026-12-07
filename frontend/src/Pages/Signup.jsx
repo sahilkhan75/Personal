@@ -1,12 +1,15 @@
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 
 function Signup() {
     const navigate = useNavigate();
+    const location = useLocation();
     const { signup } = useAuth();
+
+    const redirectTo = location.state?.from?.pathname || "/account";
 
     const [formData, setFormData] = useState({
         name: "",
@@ -58,7 +61,7 @@ function Signup() {
             phone: formData.phone,
         });
 
-        navigate("/account");
+        navigate(redirectTo, { replace: true });
     };
 
     return (

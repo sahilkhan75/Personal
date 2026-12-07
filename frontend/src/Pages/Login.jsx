@@ -1,12 +1,15 @@
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, ArrowRight } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 
 function Login() {
     const navigate = useNavigate();
+    const location = useLocation();
     const { login } = useAuth();
+
+    const redirectTo = location.state?.from?.pathname || "/account";
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -22,10 +25,13 @@ function Login() {
             return;
         }
 
-        // Frontend demo only. Real password verification
-        // will be implemented through the Java backend.
-        login({ name: "", email: email.trim().toLowerCase() });
-        navigate("/account");
+        // Frontend demo only.
+        login({
+            name: "",
+            email: email.trim().toLowerCase(),
+        });
+
+        navigate(redirectTo, { replace: true });
     };
 
     return (

@@ -26,6 +26,7 @@ import { WishlistProvider } from "./context/WishlistContext.jsx";
 import { ProductProvider } from "./context/ProductContext.jsx";
 
 import ProtectedAdminRoute from "./components/ProtectedAdminRoute.jsx";
+import ProtectedCustomerRoute from "./components/ProtectedCustomerRoute.jsx";
 
 function App() {
   return (
@@ -48,9 +49,12 @@ function App() {
               {/* Customer Authentication */}
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
-              <Route path="/account" element={<MyAccount />} />
-              <Route path="/orders" element={<MyOrders />} />
-              <Route path="/addresses" element={<Addresses />} />
+              {/* Protected Customer Pages */}
+              <Route element={<ProtectedCustomerRoute />}>
+                <Route path="/account" element={<MyAccount />} />
+                <Route path="/orders" element={<MyOrders />} />
+                <Route path="/addresses" element={<Addresses />} />
+              </Route>
 
               {/* Admin Login - Public */}
               <Route path="/admin/login" element={<AdminLogin />} />

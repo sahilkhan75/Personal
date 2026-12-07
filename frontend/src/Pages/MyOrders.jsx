@@ -45,8 +45,55 @@ function formatDate(date) {
     });
 }
 
+
+function getOrderId(order) {
+    if (order.orderId) {
+        return String(order.orderId);
+    }
+
+    const items = Array.isArray(order.items)
+        ? order.items
+        : [];
+
+    // Create a stable fallback for older orders.
+    const uniqueValue = [
+        order.createdAt || "",
+        order.customer?.email || "",
+        order.total || 0,
+        ...items.map(
+            (item) =>
+                `${item.id || ""}-${item.size || ""}-${item.quantity || 1}`
+        ),
+    ].join("|");
+
+    let hash = 0;
+
+    for (let i = 0; i < uniqueValue.length; i++) {
+        hash = (hash * 31 + uniqueValue.charCodeAt(i)) | 0;
+    }
+
+    return `4B-${(hash >>> 0).toString(36).toUpperCase()}`;
+}
+
+function normalizeStatus(status) {
+    const validStatuses = [
+        "processing",
+        "shipped",
+        "delivered",
+        "cancelled",
+    ];
+
+    const normalized = String(status || "Processing").toLowerCase();
+
+    return validStatuses.includes(normalized)
+        ? normalized
+        : "unknown";
+}
+
+
+
 function getStatusDetails(status) {
-    switch ((status || "Processing").toLowerCase()) {
+    switch (normalizeStatus(status)) {
         case "delivered":
             return {
                 label: "Delivered",
@@ -71,6 +118,14 @@ function getStatusDetails(status) {
                     "border-red-200 bg-red-50 text-red-800",
             };
 
+        case "unknown":
+            return {
+                label: "Status Unavailable",
+                icon: Package,
+                className:
+                    "border-neutral-200 bg-neutral-100 text-neutral-600",
+            };
+
         default:
             return {
                 label: "Processing",
@@ -81,10 +136,136 @@ function getStatusDetails(status) {
     }
 }
 
+
+function OrderStatusTimeline({ status, createdAt }) {
+    const normalizedStatus = normalizeStatus(status);
+
+    const steps = [
+        "Order Placed",
+        "Processing",
+        "Shipped",
+        "Delivered",
+    ];
+
+    if (normalizedStatus === "cancelled") {
+        return (
+            <div className="border border-red-200 bg-red-50 p-5">
+                <div className="flex items-center gap-3">
+                    <XCircle size={20} className="text-red-600" />
+
+                    <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-red-800">
+                            Order Cancelled
+                        </p>
+
+                        <p className="mt-1 text-xs text-red-700">
+                            This order will not proceed to delivery.
+                        </p>
+                    </div>
+                </div>
+
+                <p className="mt-4 text-[10px] text-red-700">
+                    Originally placed on {formatDate(createdAt)}
+                </p>
+            </div>
+        );
+    }
+
+    const currentStep = steps.findIndex(
+        (step) =>
+            step.toLowerCase() === normalizedStatus
+    );
+
+    if (currentStep === -1) {
+        return (
+            <div className="border border-neutral-200 bg-neutral-50 p-5">
+                <p className="text-xs font-medium uppercase tracking-wider text-neutral-700">
+                    Order Status Unavailable
+                </p>
+
+                <p className="mt-2 text-xs text-neutral-500">
+                    We cannot currently display the progress of this order.
+                </p>
+            </div>
+        );
+    }
+
+    return (
+        <div>
+            <h4 className="text-[10px] font-medium uppercase tracking-[0.22em] text-neutral-600">
+                Order Tracking
+            </h4>
+
+            <p className="mt-2 text-xs text-neutral-500">
+                Track the progress of your 4B order.
+            </p>
+
+            <div className="mt-6 grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-4">
+                {steps.map((step, index) => {
+                    const completed =
+                        index <= currentStep;
+
+                    const active =
+                        index === currentStep &&
+                        normalizedStatus !== "delivered";
+
+                    return (
+                        <div key={step} className="relative">
+                            <div className="flex items-center gap-2">
+                                <span
+                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${completed
+                                        ? "border-black bg-black text-white"
+                                        : "border-neutral-300 bg-white text-neutral-400"
+                                        }`}
+                                >
+                                    {completed ? (
+                                        <CheckCircle2 size={15} />
+                                    ) : (
+                                        <span className="text-[10px]">
+                                            {index + 1}
+                                        </span>
+                                    )}
+                                </span>
+                            </div>
+
+                            <p
+                                className={`mt-3 text-[9px] font-medium uppercase tracking-wider ${active || normalizedStatus === "delivered" && completed
+                                    ? "text-black"
+                                    : completed
+                                        ? "text-neutral-600"
+                                        : "text-neutral-400"
+                                    }`}
+                            >
+                                {step}
+                            </p>
+
+                            {index === 0 && (
+                                <p className="mt-1 text-[9px] text-neutral-400">
+                                    {formatDate(createdAt)}
+                                </p>
+                            )}
+
+                            {active && (
+                                <p className="mt-1 text-[9px] font-medium uppercase text-amber-700">
+                                    Current Status
+                                </p>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+
+
 function MyOrders() {
     const [orders, setOrders] = useState([]);
     const [activeFilter, setActiveFilter] = useState("All");
     const [expandedOrder, setExpandedOrder] = useState(null);
+    const [cancelConfirmation, setCancelConfirmation] = useState(null);
+
 
     useEffect(() => {
         const loadOrders = () => {
@@ -104,22 +285,95 @@ function MyOrders() {
         loadOrders();
 
         window.addEventListener("storage", loadOrders);
+        window.addEventListener("focus", loadOrders);
+        window.addEventListener("pageshow", loadOrders);
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === "visible") {
+                loadOrders();
+            }
+        };
+
+        document.addEventListener(
+            "visibilitychange",
+            handleVisibilityChange
+        );
 
         return () => {
             window.removeEventListener("storage", loadOrders);
+            window.removeEventListener("focus", loadOrders);
+            window.removeEventListener("pageshow", loadOrders);
+
+            document.removeEventListener(
+                "visibilitychange",
+                handleVisibilityChange
+            );
         };
     }, []);
 
-    const getOrderStatus = (order) =>
-        (order.status || "Processing").toLowerCase();
+
+
+    const handleCancelOrder = (orderId) => {
+        const orderToCancel = orders.find(
+            (order) => getOrderId(order) === orderId
+        );
+
+        // Only Processing orders can be cancelled.
+        if (
+            !orderToCancel ||
+            normalizeStatus(orderToCancel.status) !== "processing"
+        ) {
+            setCancelConfirmation(null);
+            return;
+        }
+
+        const updatedOrders = orders.map((order) => {
+            if (getOrderId(order) === orderId) {
+                return {
+                    ...order,
+                    status: "Cancelled",
+                };
+            }
+
+            return order;
+        });
+
+        try {
+            localStorage.setItem(
+                ORDERS_KEY,
+                JSON.stringify(updatedOrders)
+            );
+
+            setOrders(updatedOrders);
+            setCancelConfirmation(null);
+        } catch {
+            window.alert(
+                "Unable to cancel this order. Please try again."
+            );
+        }
+    };
+
+
+
+
+    const getOrderStatus = (order) => normalizeStatus(order.status);
+
+    const sortedOrders = [...orders].sort((a, b) => {
+        const dateA = new Date(a.createdAt || 0).getTime();
+        const dateB = new Date(b.createdAt || 0).getTime();
+
+        return (
+            (Number.isNaN(dateB) ? 0 : dateB) -
+            (Number.isNaN(dateA) ? 0 : dateA)
+        );
+    });
 
     const filteredOrders =
         activeFilter === "All"
-            ? orders
-            : orders.filter(
+            ? sortedOrders
+            : sortedOrders.filter(
                 (order) =>
-                    getOrderStatus(order) ===
-                    activeFilter.toLowerCase()
+                    getOrderStatus(order) === activeFilter.toLowerCase()
             );
 
     const processingCount = orders.filter(
@@ -294,8 +548,8 @@ function MyOrders() {
                                         setActiveFilter(filter)
                                     }
                                     className={`relative flex shrink-0 items-center gap-2 py-4 text-[10px] font-medium uppercase tracking-[0.16em] transition sm:text-xs ${activeFilter === filter
-                                            ? "text-black"
-                                            : "text-neutral-500 hover:text-neutral-800"
+                                        ? "text-black"
+                                        : "text-neutral-500 hover:text-neutral-800"
                                         }`}
                                 >
                                     {filter}
@@ -316,12 +570,8 @@ function MyOrders() {
                 {/* Orders List */}
                 <section className="mt-7 space-y-5">
                     {filteredOrders.length > 0 ? (
-                        filteredOrders.map((order, index) => {
-                            const orderId =
-                                order.orderId ||
-                                `4B-${String(
-                                    orders.length - index
-                                ).padStart(4, "0")}`;
+                        filteredOrders.map((order) => {
+                            const orderId = getOrderId(order);
 
                             const isExpanded =
                                 expandedOrder === orderId;
@@ -494,162 +744,316 @@ function MyOrders() {
                                         </button>
 
                                         {/* Expanded Details */}
+
+                                        {/* Expanded Details */}
                                         {isExpanded && (
-                                            <div className="mt-5 grid gap-8 border-t border-neutral-200 pt-6 md:grid-cols-2">
-                                                {/* Payment Summary */}
-                                                <div>
-                                                    <h4 className="text-[10px] font-medium uppercase tracking-[0.22em] text-neutral-600">
-                                                        Payment Summary
-                                                    </h4>
+                                            <div className="mt-5 space-y-8 border-t border-neutral-200 pt-6">
 
-                                                    <div className="mt-5 space-y-4 text-xs">
-                                                        <div className="flex justify-between gap-4">
-                                                            <span className="text-neutral-500">
-                                                                Subtotal
-                                                            </span>
+                                                {/* Order Status Timeline */}
+                                                <OrderStatusTimeline
+                                                    status={order.status}
+                                                    createdAt={order.createdAt}
+                                                />
 
-                                                            <span>
-                                                                {formatPrice(
-                                                                    order.subtotal
-                                                                )}
-                                                            </span>
-                                                        </div>
 
-                                                        <div className="flex justify-between gap-4">
-                                                            <span className="text-neutral-500">
-                                                                Shipping
-                                                            </span>
+                                                {/* Cancel Order Action */}
+                                                {normalizeStatus(order.status) === "processing" && (
+                                                    <div className="border-t border-neutral-200 pt-6">
+                                                        {cancelConfirmation === orderId ? (
+                                                            <div className="border border-red-200 bg-red-50 p-5">
+                                                                <div className="flex items-start gap-3">
+                                                                    <XCircle
+                                                                        size={19}
+                                                                        className="mt-0.5 shrink-0 text-red-600"
+                                                                    />
 
-                                                            <span>
-                                                                {Number(
-                                                                    order.shipping ||
-                                                                    0
-                                                                ) === 0
-                                                                    ? "FREE"
-                                                                    : formatPrice(
-                                                                        order.shipping
-                                                                    )}
-                                                            </span>
-                                                        </div>
+                                                                    <div>
+                                                                        <h4 className="text-xs font-semibold uppercase tracking-wider text-red-800">
+                                                                            Cancel This Order?
+                                                                        </h4>
 
-                                                        <div className="flex justify-between gap-4 border-t border-neutral-200 pt-4 text-sm font-semibold">
-                                                            <span>
-                                                                Total Amount
-                                                            </span>
+                                                                        <p className="mt-2 text-xs leading-6 text-red-700">
+                                                                            Are you sure you want to cancel this order?
+                                                                            This action cannot be undone.
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
 
-                                                            <span>
-                                                                {formatPrice(
-                                                                    order.total
-                                                                )}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                                                <div className="mt-5 flex flex-wrap gap-3">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleCancelOrder(orderId)}
+                                                                        className="bg-red-700 px-5 py-3 text-[9px] font-semibold uppercase tracking-wider text-white transition hover:bg-red-800"
+                                                                    >
+                                                                        Yes, Cancel Order
+                                                                    </button>
 
-                                                {/* Delivery Address */}
-                                                {order.customer && (
-                                                    <div>
-                                                        <h4 className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.22em] text-neutral-600">
-                                                            <MapPin
-                                                                size={14}
-                                                            />
-                                                            Delivery Address
-                                                        </h4>
-
-                                                        <div className="mt-5 space-y-1 text-xs leading-6 text-neutral-500">
-                                                            {order.customer.fullName && (
-                                                                <p className="font-medium text-[#171717]">
-                                                                    {
-                                                                        order
-                                                                            .customer
-                                                                            .fullName
-                                                                    }
-                                                                </p>
-                                                            )}
-
-                                                            {order.customer.phone && (
-                                                                <p>
-                                                                    {
-                                                                        order
-                                                                            .customer
-                                                                            .phone
-                                                                    }
-                                                                </p>
-                                                            )}
-
-                                                            <p>
-                                                                {order.customer.address ||
-                                                                    order.customer.addressLine}
-                                                            </p>
-
-                                                            {order.customer.landmark && (
-                                                                <p>
-                                                                    {
-                                                                        order
-                                                                            .customer
-                                                                            .landmark
-                                                                    }
-                                                                </p>
-                                                            )}
-
-                                                            <p>
-                                                                {[
-                                                                    order
-                                                                        .customer
-                                                                        .city,
-                                                                    order
-                                                                        .customer
-                                                                        .state,
-                                                                ]
-                                                                    .filter(
-                                                                        Boolean
-                                                                    )
-                                                                    .join(
-                                                                        ", "
-                                                                    )}
-
-                                                                {order.customer.pincode
-                                                                    ? ` - ${order.customer.pincode}`
-                                                                    : ""}
-                                                            </p>
-
-                                                            {order.customer.email && (
-                                                                <p>
-                                                                    {
-                                                                        order
-                                                                            .customer
-                                                                            .email
-                                                                    }
-                                                                </p>
-                                                            )}
-                                                        </div>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setCancelConfirmation(null)}
+                                                                        className="border border-neutral-300 bg-white px-5 py-3 text-[9px] font-semibold uppercase tracking-wider text-neutral-700 transition hover:border-black hover:text-black"
+                                                                    >
+                                                                        Keep My Order
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setCancelConfirmation(orderId)}
+                                                                className="inline-flex items-center gap-2 border border-red-200 px-5 py-3 text-[9px] font-medium uppercase tracking-[0.16em] text-red-700 transition hover:border-red-500 hover:bg-red-50"
+                                                            >
+                                                                <XCircle size={14} />
+                                                                Cancel Order
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 )}
 
-                                                {/* Action Links */}
-                                                <div className="flex flex-wrap gap-5 border-t border-neutral-200 pt-5 md:col-span-2">
-                                                    <Link
-                                                        to="/shop"
-                                                        className="inline-flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.16em] text-neutral-600 transition hover:text-black"
-                                                    >
-                                                        Shop Again
-                                                        <ArrowUpRight
-                                                            size={14}
-                                                        />
-                                                    </Link>
 
-                                                    <Link
-                                                        to="/addresses"
-                                                        className="inline-flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.16em] text-neutral-600 transition hover:text-black"
-                                                    >
-                                                        Manage Addresses
-                                                        <ArrowUpRight
-                                                            size={14}
-                                                        />
-                                                    </Link>
+                                                {/* Complete Product Details */}
+                                                <div>
+                                                    <h4 className="text-[10px] font-medium uppercase tracking-[0.22em] text-neutral-600">
+                                                        Products in This Order ({items.length})
+                                                    </h4>
+
+                                                    {items.length > 0 ? (
+                                                        <div className="mt-5 divide-y divide-neutral-200">
+                                                            {items.map((item, itemIndex) => {
+                                                                const quantity = Math.max(
+                                                                    1,
+                                                                    Number(item.quantity) || 1
+                                                                );
+
+                                                                const unitPrice = Number(item.price) || 0;
+
+                                                                const productColor =
+                                                                    item.selectedColor ||
+                                                                    item.color ||
+                                                                    "N/A";
+
+                                                                return (
+                                                                    <div
+                                                                        key={`${item.id || item.name}-${item.size}-${itemIndex}`}
+                                                                        className="flex flex-col gap-4 py-5 first:pt-0 sm:flex-row sm:items-center sm:gap-6"
+                                                                    >
+                                                                        {/* Product Image */}
+                                                                        <div className="h-28 w-24 shrink-0 overflow-hidden bg-neutral-100 sm:h-32 sm:w-28">
+                                                                            <img
+                                                                                src={
+                                                                                    item.images?.[0] ||
+                                                                                    item.image ||
+                                                                                    ""
+                                                                                }
+                                                                                alt={item.name || "4B Product"}
+                                                                                className="h-full w-full object-cover"
+                                                                            />
+                                                                        </div>
+
+                                                                        {/* Product Information */}
+                                                                        <div className="flex min-w-0 flex-1 flex-col justify-center">
+                                                                            <p className="text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                                                                                4B STUDIO
+                                                                            </p>
+
+                                                                            <h5 className="mt-2 text-sm font-medium uppercase tracking-wide">
+                                                                                {item.name || "4B Product"}
+                                                                            </h5>
+
+                                                                            <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 text-[10px] uppercase tracking-wider sm:grid-cols-4">
+                                                                                <div>
+                                                                                    <p className="text-neutral-400">
+                                                                                        Colour
+                                                                                    </p>
+                                                                                    <p className="mt-1 text-neutral-700">
+                                                                                        {typeof productColor === "object"
+                                                                                            ? productColor.name || "N/A"
+                                                                                            : productColor}
+                                                                                    </p>
+                                                                                </div>
+
+                                                                                <div>
+                                                                                    <p className="text-neutral-400">
+                                                                                        Size
+                                                                                    </p>
+                                                                                    <p className="mt-1 text-neutral-700">
+                                                                                        {item.size || "N/A"}
+                                                                                    </p>
+                                                                                </div>
+
+                                                                                <div>
+                                                                                    <p className="text-neutral-400">
+                                                                                        Quantity
+                                                                                    </p>
+                                                                                    <p className="mt-1 text-neutral-700">
+                                                                                        {quantity}
+                                                                                    </p>
+                                                                                </div>
+
+                                                                                <div>
+                                                                                    <p className="text-neutral-400">
+                                                                                        Unit Price
+                                                                                    </p>
+                                                                                    <p className="mt-1 text-neutral-700">
+                                                                                        {formatPrice(unitPrice)}
+                                                                                    </p>
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+
+                                                                        {/* Product Total */}
+                                                                        <div className="shrink-0 sm:text-right">
+                                                                            <p className="text-[9px] uppercase tracking-[0.2em] text-neutral-400">
+                                                                                Item Total
+                                                                            </p>
+
+                                                                            <p className="mt-2 text-sm font-semibold">
+                                                                                {formatPrice(unitPrice * quantity)}
+                                                                            </p>
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    ) : (
+                                                        <p className="mt-4 text-sm text-neutral-500">
+                                                            Product details are unavailable for this order.
+                                                        </p>
+                                                    )}
+                                                </div>
+
+                                                {/* Payment and Delivery Information */}
+                                                <div className="grid gap-8 border-t border-neutral-200 pt-6 md:grid-cols-2">
+
+                                                    {/* Payment Summary */}
+                                                    <div>
+                                                        <h4 className="text-[10px] font-medium uppercase tracking-[0.22em] text-neutral-600">
+                                                            Payment Summary
+                                                        </h4>
+
+                                                        <div className="mt-5 space-y-4 text-xs">
+                                                            <div className="flex justify-between gap-4">
+                                                                <span className="text-neutral-500">
+                                                                    Subtotal
+                                                                </span>
+
+                                                                <span>
+                                                                    {formatPrice(order.subtotal)}
+                                                                </span>
+                                                            </div>
+
+                                                            <div className="flex justify-between gap-4">
+                                                                <span className="text-neutral-500">
+                                                                    Shipping
+                                                                </span>
+
+                                                                <span>
+                                                                    {Number(order.shipping || 0) === 0
+                                                                        ? "FREE"
+                                                                        : formatPrice(order.shipping)}
+                                                                </span>
+                                                            </div>
+
+                                                            <div className="flex justify-between gap-4 border-t border-neutral-200 pt-4 text-sm font-semibold">
+                                                                <span>Total Amount</span>
+
+                                                                <span>
+                                                                    {formatPrice(order.total)}
+                                                                </span>
+                                                            </div>
+
+                                                            <div className="flex justify-between gap-4 border-t border-neutral-100 pt-4">
+                                                                <span className="text-neutral-500">
+                                                                    Payment Method
+                                                                </span>
+
+                                                                <span className="text-right">
+                                                                    {order.paymentMethod || "N/A"}
+                                                                </span>
+                                                            </div>
+
+                                                            <div className="flex justify-between gap-4">
+                                                                <span className="text-neutral-500">
+                                                                    Payment Status
+                                                                </span>
+
+                                                                <span className="text-right">
+                                                                    {order.paymentStatus || "N/A"}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Delivery Address */}
+                                                    {order.customer && (
+                                                        <div>
+                                                            <h4 className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.22em] text-neutral-600">
+                                                                <MapPin size={14} />
+                                                                Delivery Address
+                                                            </h4>
+
+                                                            <div className="mt-5 space-y-1 text-xs leading-6 text-neutral-500">
+                                                                {order.customer.fullName && (
+                                                                    <p className="font-medium text-[#171717]">
+                                                                        {order.customer.fullName}
+                                                                    </p>
+                                                                )}
+
+                                                                {order.customer.phone && (
+                                                                    <p>{order.customer.phone}</p>
+                                                                )}
+
+                                                                <p>
+                                                                    {order.customer.address ||
+                                                                        order.customer.addressLine}
+                                                                </p>
+
+                                                                {order.customer.landmark && (
+                                                                    <p>{order.customer.landmark}</p>
+                                                                )}
+
+                                                                <p>
+                                                                    {[
+                                                                        order.customer.city,
+                                                                        order.customer.state,
+                                                                    ]
+                                                                        .filter(Boolean)
+                                                                        .join(", ")}
+
+                                                                    {order.customer.pincode
+                                                                        ? ` - ${order.customer.pincode}`
+                                                                        : ""}
+                                                                </p>
+
+                                                                {order.customer.email && (
+                                                                    <p>{order.customer.email}</p>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+
+                                                    {/* Action Links */}
+                                                    <div className="flex flex-wrap gap-5 border-t border-neutral-200 pt-5 md:col-span-2">
+                                                        <Link
+                                                            to="/shop"
+                                                            className="inline-flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.16em] text-neutral-600 transition hover:text-black"
+                                                        >
+                                                            Shop Again
+                                                            <ArrowUpRight size={14} />
+                                                        </Link>
+
+                                                        <Link
+                                                            to="/addresses"
+                                                            className="inline-flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.16em] text-neutral-600 transition hover:text-black"
+                                                        >
+                                                            Manage Addresses
+                                                            <ArrowUpRight size={14} />
+                                                        </Link>
+                                                    </div>
                                                 </div>
                                             </div>
                                         )}
+
                                     </div>
                                 </article>
                             );
