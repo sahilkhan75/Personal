@@ -296,14 +296,19 @@ function OrderSuccess() {
                                 </span>
                             </div>
 
+
                             <div className="flex justify-between gap-4">
                                 <span className="text-neutral-600">
                                     Shipping
                                 </span>
+
                                 <span className="font-medium text-green-700">
-                                    FREE
+                                    {Number(order.shipping) === 0
+                                        ? "FREE"
+                                        : formatPrice(order.shipping)}
                                 </span>
                             </div>
+
 
                             <div className="flex justify-between gap-4 border-t border-neutral-200 pt-5 text-base font-semibold">
                                 <span>Total</span>

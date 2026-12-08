@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
     ArrowLeft,
@@ -25,51 +25,77 @@ const emptyForm = {
     pincode: "",
 };
 
+// Safely load saved addresses and select the default address.
+function loadCheckoutData() {
+    try {
+        const savedAddresses = JSON.parse(
+            localStorage.getItem(ADDRESSES_KEY) || "[]"
+        );
+
+        const addresses = Array.isArray(savedAddresses)
+            ? savedAddresses.filter(
+                (address) =>
+                    address &&
+                    typeof address === "object" &&
+                    address.id != null
+            )
+            : [];
+
+        const savedDefaultId = localStorage.getItem(DEFAULT_ADDRESS_KEY);
+
+        const defaultAddress = addresses.find(
+            (address) => String(address.id) === String(savedDefaultId)
+        );
+
+        const initialAddress = defaultAddress || addresses[0] || null;
+
+        return {
+            addresses,
+            defaultAddressId: defaultAddress
+                ? String(defaultAddress.id)
+                : null,
+            selectedAddressId: initialAddress
+                ? String(initialAddress.id)
+                : "",
+        };
+    } catch (error) {
+        console.error("Unable to load checkout addresses:", error);
+
+        return {
+            addresses: [],
+            defaultAddressId: null,
+            selectedAddressId: "",
+        };
+    }
+}
+
 function Checkout() {
     const { cartItems, subtotal, clearBag } = useCart();
     const navigate = useNavigate();
 
-    const [addresses, setAddresses] = useState([]);
-    const [selectedAddressId, setSelectedAddressId] = useState("");
+    const [initialCheckoutData] = useState(loadCheckoutData);
+
+    const addresses = initialCheckoutData.addresses;
+    const defaultAddressId = initialCheckoutData.defaultAddressId;
+
+    const [selectedAddressId, setSelectedAddressId] = useState(
+        initialCheckoutData.selectedAddressId
+    );
+
     const [formData, setFormData] = useState(emptyForm);
-    const [useNewAddress, setUseNewAddress] = useState(false);
+
+    const [useNewAddress, setUseNewAddress] = useState(
+        initialCheckoutData.addresses.length === 0
+    );
+
     const [error, setError] = useState("");
 
     const shipping = 0;
     const total = subtotal + shipping;
 
-    // Load saved addresses from the Delivery Addresses page.
-    useEffect(() => {
-        try {
-            const savedAddresses = JSON.parse(
-                localStorage.getItem(ADDRESSES_KEY) || "[]"
-            );
-
-            const defaultAddressId = localStorage.getItem(DEFAULT_ADDRESS_KEY);
-
-            setAddresses(Array.isArray(savedAddresses) ? savedAddresses : []);
-
-            if (Array.isArray(savedAddresses) && savedAddresses.length > 0) {
-                const defaultAddress = savedAddresses.find(
-                    (address) => String(address.id) === String(defaultAddressId)
-                );
-
-                const initialAddress = defaultAddress || savedAddresses[0];
-
-                setSelectedAddressId(String(initialAddress.id));
-                setUseNewAddress(false);
-            } else {
-                setUseNewAddress(true);
-            }
-        } catch {
-            setAddresses([]);
-            setUseNewAddress(true);
-        }
-    }, []);
-
     const selectedAddress = addresses.find(
         (address) => String(address.id) === selectedAddressId
-    );
+    ) || (!useNewAddress ? addresses[0] : null);
 
     const handleChange = (event) => {
         const { name, value } = event.target;
@@ -85,6 +111,7 @@ function Checkout() {
         setUseNewAddress(false);
         setError("");
     };
+
 
     const handleSubmit = (event) => {
         event.preventDefault();
@@ -114,6 +141,7 @@ function Checkout() {
                 ...formData,
                 fullName: formData.fullName.trim(),
                 email: formData.email.trim(),
+                phone: formData.phone.trim(),
                 address: formData.address.trim(),
                 city: formData.city.trim(),
                 state: formData.state.trim(),
@@ -122,12 +150,15 @@ function Checkout() {
             };
         }
 
+        // Validate delivery details
         if (!deliveryDetails.fullName) {
             setError("Please enter the recipient's full name.");
             return;
         }
 
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)) {
+        if (
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)
+        ) {
             setError("Please enter a valid email address.");
             return;
         }
@@ -151,27 +182,65 @@ function Checkout() {
             return;
         }
 
-        const demoOrder = {
-            orderId: `4B-${Date.now()}`,
-            customer: deliveryDetails,
-            items: cartItems,
-            subtotal,
-            shipping,
-            total,
-            status: "Processing",
-            createdAt: new Date().toISOString(),
-        };
-
         try {
-            // Save the demo order for the Order Success page.
-            sessionStorage.setItem("4b-demo-order", JSON.stringify(demoOrder));
+            // Save a newly entered address automatically
+            if (useNewAddress) {
+                const newAddress = {
+                    id: crypto.randomUUID
+                        ? crypto.randomUUID()
+                        : String(Date.now()),
+                    fullName: deliveryDetails.fullName,
+                    phone: deliveryDetails.phone,
+                    pincode: deliveryDetails.pincode,
+                    addressLine: deliveryDetails.address,
+                    landmark: deliveryDetails.landmark,
+                    city: deliveryDetails.city,
+                    state: deliveryDetails.state,
+                    addressType: deliveryDetails.addressType || "Home",
+                };
 
-            // Keep a local demo order history for My Orders.
+                const updatedAddresses = [...addresses, newAddress];
+
+                localStorage.setItem(
+                    ADDRESSES_KEY,
+                    JSON.stringify(updatedAddresses)
+                );
+
+                // Make the first saved address the default address
+                if (addresses.length === 0) {
+                    localStorage.setItem(
+                        DEFAULT_ADDRESS_KEY,
+                        newAddress.id
+                    );
+                }
+            }
+
+            // Create demo order
+            const demoOrder = {
+                orderId: `4B-${Date.now()}`,
+                customer: deliveryDetails,
+                items: cartItems,
+                subtotal,
+                shipping,
+                total,
+                status: "Processing",
+                createdAt: new Date().toISOString(),
+            };
+
+            // Save the demo order for the Order Success page
+            sessionStorage.setItem(
+                "4b-demo-order",
+                JSON.stringify(demoOrder)
+            );
+
+            // Save the demo order in My Orders history
             const existingOrders = JSON.parse(
                 localStorage.getItem("4b-demo-orders") || "[]"
             );
 
-            const safeOrders = Array.isArray(existingOrders) ? existingOrders : [];
+            const safeOrders = Array.isArray(existingOrders)
+                ? existingOrders
+                : [];
 
             localStorage.setItem(
                 "4b-demo-orders",
@@ -180,10 +249,13 @@ function Checkout() {
 
             clearBag();
             navigate("/order-success");
-        } catch {
-            setError("We couldn't save your demo order. Please try again.");
+
+        } catch (error) {
+            console.error("Unable to save checkout data:", error);
+            setError("We couldn't save your order. Please try again.");
         }
     };
+
 
     if (cartItems.length === 0) {
         return (
@@ -239,7 +311,9 @@ function Checkout() {
 
                 <div className="grid gap-12 py-10 lg:grid-cols-[1.4fr_0.8fr]">
                     <section>
-                        <h2 className="text-xl font-semibold">Delivery Information</h2>
+                        <h2 className="text-xl font-semibold">
+                            Delivery Information
+                        </h2>
 
                         <p className="mt-2 text-sm text-neutral-500">
                             Select a saved address or enter a new delivery address.
@@ -263,20 +337,26 @@ function Checkout() {
                                 {addresses.map((address) => {
                                     const isSelected =
                                         !useNewAddress &&
-                                        String(address.id) === selectedAddressId;
+                                        String(address.id) ===
+                                        String(selectedAddress?.id);
 
                                     return (
                                         <button
                                             key={address.id}
                                             type="button"
-                                            onClick={() => handleSelectAddress(address)}
+                                            onClick={() =>
+                                                handleSelectAddress(address)
+                                            }
                                             className={`w-full border p-4 text-left transition ${isSelected
-                                                    ? "border-black bg-white"
-                                                    : "border-neutral-300 bg-transparent hover:border-neutral-500"
+                                                ? "border-black bg-white"
+                                                : "border-neutral-300 bg-transparent hover:border-neutral-500"
                                                 }`}
                                         >
                                             <div className="flex items-start gap-3">
-                                                <MapPin size={18} className="mt-1 shrink-0" />
+                                                <MapPin
+                                                    size={18}
+                                                    className="mt-1 shrink-0"
+                                                />
 
                                                 <div className="min-w-0 flex-1">
                                                     <div className="flex flex-wrap items-center gap-2">
@@ -285,12 +365,12 @@ function Checkout() {
                                                         </span>
 
                                                         <span className="border border-neutral-300 px-2 py-1 text-[9px] uppercase tracking-wider">
-                                                            {address.addressType || "Home"}
+                                                            {address.addressType ||
+                                                                "Home"}
                                                         </span>
 
-                                                        {String(
-                                                            localStorage.getItem(DEFAULT_ADDRESS_KEY)
-                                                        ) === String(address.id) && (
+                                                        {defaultAddressId ===
+                                                            String(address.id) && (
                                                                 <span className="text-[9px] uppercase tracking-wider text-neutral-500">
                                                                     Default
                                                                 </span>
@@ -303,7 +383,8 @@ function Checkout() {
                                                             ? `, ${address.landmark}`
                                                             : ""}
                                                         <br />
-                                                        {address.city}, {address.state} -{" "}
+                                                        {address.city},{" "}
+                                                        {address.state} -{" "}
                                                         {address.pincode}
                                                     </p>
 
@@ -331,8 +412,8 @@ function Checkout() {
                                         setError("");
                                     }}
                                     className={`flex w-full items-center justify-center gap-2 border px-4 py-4 text-xs font-semibold uppercase tracking-wider transition ${useNewAddress
-                                            ? "border-black bg-white"
-                                            : "border-neutral-300 hover:border-black"
+                                        ? "border-black bg-white"
+                                        : "border-neutral-300 hover:border-black"
                                         }`}
                                 >
                                     <Plus size={16} />
@@ -558,7 +639,10 @@ function Checkout() {
                         )}
 
                         {!useNewAddress && selectedAddress && (
-                            <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+                            <form
+                                onSubmit={handleSubmit}
+                                className="mt-7 space-y-5"
+                            >
                                 <div>
                                     <label
                                         htmlFor="savedEmail"
@@ -631,7 +715,9 @@ function Checkout() {
 
                                         <p className="mt-3 text-sm font-medium">
                                             ₹
-                                            {(item.price * item.quantity).toLocaleString("en-IN")}
+                                            {(item.price * item.quantity).toLocaleString(
+                                                "en-IN"
+                                            )}
                                         </p>
                                     </div>
                                 </div>
