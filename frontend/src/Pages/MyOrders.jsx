@@ -14,8 +14,7 @@ import {
     XCircle,
     RefreshCw,
 } from "lucide-react";
-
-const ORDERS_KEY = "4b-demo-orders";
+import { api, toStorefrontOrder } from "../api/client.js";
 
 const FILTERS = [
     "All",
@@ -262,58 +261,34 @@ function OrderStatusTimeline({ status, createdAt }) {
 
 function MyOrders() {
     const [orders, setOrders] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState("");
     const [activeFilter, setActiveFilter] = useState("All");
     const [expandedOrder, setExpandedOrder] = useState(null);
     const [cancelConfirmation, setCancelConfirmation] = useState(null);
 
 
     useEffect(() => {
-        const loadOrders = () => {
-            try {
-                const savedOrders = JSON.parse(
-                    localStorage.getItem(ORDERS_KEY) || "[]"
-                );
-
-                setOrders(
-                    Array.isArray(savedOrders) ? savedOrders : []
-                );
-            } catch {
-                setOrders([]);
-            }
-        };
-
-        loadOrders();
-
-        window.addEventListener("storage", loadOrders);
-        window.addEventListener("focus", loadOrders);
-        window.addEventListener("pageshow", loadOrders);
-
-        const handleVisibilityChange = () => {
-            if (document.visibilityState === "visible") {
-                loadOrders();
-            }
-        };
-
-        document.addEventListener(
-            "visibilitychange",
-            handleVisibilityChange
-        );
+        let isCurrent = true;
+        api.orders.customerList()
+            .then((result) => {
+                if (isCurrent) setOrders(result.map(toStorefrontOrder));
+            })
+            .catch((requestError) => {
+                if (isCurrent) {
+                    setError(requestError.message || "Unable to load your orders.");
+                }
+            })
+            .finally(() => {
+                if (isCurrent) setIsLoading(false);
+            });
 
         return () => {
-            window.removeEventListener("storage", loadOrders);
-            window.removeEventListener("focus", loadOrders);
-            window.removeEventListener("pageshow", loadOrders);
-
-            document.removeEventListener(
-                "visibilitychange",
-                handleVisibilityChange
-            );
+            isCurrent = false;
         };
     }, []);
 
-
-
-    const handleCancelOrder = (orderId) => {
+    const handleCancelOrder = async (orderId) => {
         const orderToCancel = orders.find(
             (order) => getOrderId(order) === orderId
         );
@@ -327,29 +302,17 @@ function MyOrders() {
             return;
         }
 
-        const updatedOrders = orders.map((order) => {
-            if (getOrderId(order) === orderId) {
-                return {
-                    ...order,
-                    status: "Cancelled",
-                };
-            }
-
-            return order;
-        });
-
         try {
-            localStorage.setItem(
-                ORDERS_KEY,
-                JSON.stringify(updatedOrders)
+            const updatedOrder = toStorefrontOrder(
+                await api.orders.cancel(orderToCancel.id)
             );
-
-            setOrders(updatedOrders);
+            setOrders((current) => current.map((order) =>
+                getOrderId(order) === orderId ? updatedOrder : order
+            ));
             setCancelConfirmation(null);
-        } catch {
-            window.alert(
-                "Unable to cancel this order. Please try again."
-            );
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to cancel this order.");
         }
     };
 
@@ -569,7 +532,16 @@ function MyOrders() {
 
                 {/* Orders List */}
                 <section className="mt-7 space-y-5">
-                    {filteredOrders.length > 0 ? (
+                    {error && (
+                        <p role="alert" className="border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                            {error}
+                        </p>
+                    )}
+                    {isLoading ? (
+                        <p className="py-16 text-center text-sm text-neutral-500">
+                            Loading your orders…
+                        </p>
+                    ) : filteredOrders.length > 0 ? (
                         filteredOrders.map((order) => {
                             const orderId = getOrderId(order);
 

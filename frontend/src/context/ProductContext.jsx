@@ -1,261 +1,157 @@
-
 import {
     createContext,
+    useCallback,
     useContext,
     useEffect,
     useState,
 } from "react";
-
 import {
-    products as initialProducts,
     PRODUCT_SIZES,
     PRODUCT_STATUSES,
 } from "../data/products.js";
+import { api } from "../api/client.js";
 
 const ProductContext = createContext(null);
 
-const STORAGE_KEY = "4b-demo-products";
-
-function generateId() {
-    if (typeof crypto !== "undefined" && crypto.randomUUID) {
-        return crypto.randomUUID();
-    }
-
-    return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function generateSlug(name = "") {
-    return String(name)
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-}
-
-function normalizeSizes(sizes = []) {
-    const existingSizes = Array.isArray(sizes) ? sizes : [];
-
-    return PRODUCT_SIZES.map((size) => {
-        const existing = existingSizes.find(
-            (item) => item?.size === size
-        );
-
-        return {
-            size,
-            stock:
-                Number.isInteger(existing?.stock) && existing.stock >= 0
-                    ? existing.stock
-                    : null,
-        };
-    });
-}
-
-function normalizeVariants(product) {
-    const existingVariants = Array.isArray(product.variants)
-        ? product.variants
-        : [];
-
-    const variants =
-        existingVariants.length > 0
-            ? existingVariants
-            : [
-                {
-                    color: product.color || "Default",
-                    image: product.image || "",
-                    images: product.images || [],
-                    sizes: [],
-                },
-            ];
-
-    return variants.map((variant) => {
-        const variantImages = Array.isArray(variant.images)
-            ? variant.images.filter(Boolean)
-            : [];
-
-        const image =
-            variant.image ||
-            variantImages[0] ||
-            product.image ||
-            "";
-
-        const images = variantImages.length
-            ? variantImages
-            : image
-                ? [image]
-                : [];
-
-        return {
-            color: variant.color || product.color || "Default",
-            image,
-            images,
-            sizes: normalizeSizes(variant.sizes),
-        };
-    });
-}
-
 function normalizeProduct(product) {
-    const variants = normalizeVariants(product);
-    const firstVariant = variants[0] || {
-        color: "Default",
-        image: "",
-        images: [],
-        sizes: normalizeSizes(),
-    };
+    const variants = Array.isArray(product.variants) ? product.variants : [];
+    const firstVariant = variants[0] || {};
 
     return {
         ...product,
-
-        id: String(product.id || generateId()),
-
-        sku:
-            product.sku ||
-            `4B-${generateId().slice(0, 8).toUpperCase()}`,
-
-        slug: product.slug || generateSlug(product.name),
-
-        name: product.name || "Untitled Product",
-        category: product.category || "T-Shirts",
-
+        id: String(product.id),
         price: Number(product.price) || 0,
-
-        compareAtPrice:
-            product.compareAtPrice == null
-                ? null
-                : Number(product.compareAtPrice),
-
-        status: Object.values(PRODUCT_STATUSES).includes(product.status)
-            ? product.status
-            : PRODUCT_STATUSES.ACTIVE,
-
-        badge: product.badge || "",
-
-        description: product.description || "",
-
-        // Backward-compatible fields used by existing components.
-        color: firstVariant.color,
-        image: firstVariant.image,
-        images: firstVariant.images,
-
-        // New colour-based product structure.
+        compareAtPrice: product.compareAtPrice == null
+            ? null
+            : Number(product.compareAtPrice),
+        color: product.color || firstVariant.color || "Default",
+        image: product.image || firstVariant.image || "",
+        images: product.images?.length
+            ? product.images
+            : firstVariant.images || [],
         variants,
-
-        specifications: {
-            fabric: product.specifications?.fabric || "",
-            gsm: product.specifications?.gsm ?? null,
-            fit: product.specifications?.fit || "",
-            care: product.specifications?.care || "",
-            ...product.specifications,
-        },
-
-        createdAt: product.createdAt || null,
-        updatedAt: product.updatedAt || null,
+        specifications: product.specifications || {},
     };
 }
 
-function loadProducts() {
-    try {
-        const savedProducts = localStorage.getItem(STORAGE_KEY);
-
-        const productsToLoad = savedProducts
-            ? JSON.parse(savedProducts)
-            : initialProducts;
-
-        if (!Array.isArray(productsToLoad)) {
-            return initialProducts.map(normalizeProduct);
-        }
-
-        return productsToLoad.map(normalizeProduct);
-    } catch (error) {
-        console.error("Unable to load 4B STUDIO products:", error);
-
-        return initialProducts.map(normalizeProduct);
-    }
-}
-
 export function ProductProvider({ children }) {
-    const [products, setProducts] = useState(loadProducts);
+    const [products, setProducts] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    const refreshProducts = useCallback(async () => {
+        try {
+            const result = await api.products.list();
+            setProducts(result.map(normalizeProduct));
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to load products.");
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
 
     useEffect(() => {
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(products));
-        } catch (error) {
-            console.error("Unable to save 4B STUDIO products:", error);
-        }
-    }, [products]);
-
-    function addProduct(product) {
-        const now = new Date().toISOString();
-
-        const newProduct = normalizeProduct({
-            ...product,
-            id: product.id || generateId(),
-            createdAt: product.createdAt || now,
-            updatedAt: now,
-        });
-
-        setProducts((currentProducts) => [
-            ...currentProducts,
-            newProduct,
-        ]);
-
-        return newProduct;
-    }
-
-    function updateProduct(id, updatedData) {
-        let updatedProduct = null;
-
-        setProducts((currentProducts) =>
-            currentProducts.map((product) => {
-                if (String(product.id) !== String(id)) {
-                    return product;
-                }
-
-                const mergedProduct = normalizeProduct({
-                    ...product,
-                    ...updatedData,
-                    id: product.id,
-                    createdAt: product.createdAt,
-                    updatedAt: new Date().toISOString(),
-                });
-
-                updatedProduct = mergedProduct;
-
-                return mergedProduct;
+        let isCurrent = true;
+        api.products.list()
+            .then((result) => {
+                if (!isCurrent) return;
+                setProducts(result.map(normalizeProduct));
+                setError("");
             })
-        );
+            .catch((requestError) => {
+                if (isCurrent) {
+                    setError(requestError.message || "Unable to load products.");
+                }
+            })
+            .finally(() => {
+                if (isCurrent) setIsLoading(false);
+            });
 
-        return updatedProduct;
-    }
+        return () => {
+            isCurrent = false;
+        };
+    }, []);
 
-    function deleteProduct(id) {
-        setProducts((currentProducts) =>
-            currentProducts.filter(
-                (product) => String(product.id) !== String(id)
-            )
-        );
-    }
+    const refreshAdminProducts = useCallback(async () => {
+        try {
+            const result = await api.products.adminList();
+            setProducts(result.map(normalizeProduct));
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to load products.");
+            throw requestError;
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    const addProduct = async (product) => {
+        try {
+            const created = normalizeProduct(await api.products.create(product));
+            setProducts((current) => [created, ...current]);
+            setError("");
+            return created;
+        } catch (requestError) {
+            setError(requestError.message || "Unable to create product.");
+            throw requestError;
+        }
+    };
+
+    const updateProduct = async (id, product) => {
+        try {
+            const updated = normalizeProduct(await api.products.update(id, product));
+            setProducts((current) => current.map((item) =>
+                item.id === String(id) ? updated : item
+            ));
+            setError("");
+            return updated;
+        } catch (requestError) {
+            setError(requestError.message || "Unable to update product.");
+            throw requestError;
+        }
+    };
+
+    const deleteProduct = async (id) => {
+        try {
+            await api.products.remove(id);
+            setProducts((current) => current.filter(
+                (item) => item.id !== String(id)
+            ));
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to delete product.");
+            throw requestError;
+        }
+    };
+
+    const value = {
+        products,
+        isLoading,
+        error,
+        clearError: () => setError(""),
+        refreshProducts,
+        refreshAdminProducts,
+        addProduct,
+        updateProduct,
+        deleteProduct,
+        productSizes: PRODUCT_SIZES,
+        productStatuses: PRODUCT_STATUSES,
+    };
 
     return (
-        <ProductContext.Provider
-            value={{
-                products,
-                addProduct,
-                updateProduct,
-                deleteProduct,
-            }}
-        >
+        <ProductContext.Provider value={value}>
             {children}
         </ProductContext.Provider>
     );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useProducts() {
     const context = useContext(ProductContext);
 
     if (!context) {
-        throw new Error(
-            "useProducts must be used inside ProductProvider"
-        );
+        throw new Error("useProducts must be used inside ProductProvider");
     }
 
     return context;

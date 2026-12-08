@@ -39,8 +39,12 @@ function Shop() {
     const [showPriceFilters, setShowPriceFilters] = useState(false);
 
     const { addToBag, bagCount } = useCart();
-    const { toggleWishlist, isWishlisted } = useWishlist();
-    const { products } = useProducts();
+    const {
+        toggleWishlist,
+        isWishlisted,
+        isLoading: wishlistLoading,
+    } = useWishlist();
+    const { products, isLoading: productsLoading } = useProducts();
     const validMin =
         minPrice.trim() !== "" &&
         Number.isFinite(Number(minPrice)) &&
@@ -94,6 +98,7 @@ function Shop() {
         pricePreset,
         minPrice,
         maxPrice,
+        products,
         validMin,
         validMax,
         invalidPriceRange,
@@ -113,10 +118,10 @@ function Shop() {
         setMaxPrice("");
     };
 
-    const handleAddToBag = (product) => {
+    const handleAddToBag = async (product) => {
         if (product.badge === "COMING SOON") return;
 
-        addToBag(product, "M", 1);
+        await addToBag(product, "M", 1);
     };
 
     const hasActiveFilters =
@@ -349,7 +354,11 @@ function Shop() {
             {/* Products */}
             <section className="px-5 py-8 sm:px-8 sm:py-10 lg:px-16 lg:py-12">
                 <div className="mx-auto max-w-[1600px]">
-                    {filteredProducts.length === 0 ? (
+                    {productsLoading ? (
+                        <p className="py-24 text-center text-sm text-neutral-500">
+                            Loading the collection…
+                        </p>
+                    ) : filteredProducts.length === 0 ? (
                         <div className="py-24 text-center">
                             <p className="text-lg">
                                 {invalidPriceRange
@@ -410,6 +419,7 @@ function Shop() {
                                                 onClick={() =>
                                                     toggleWishlist(product)
                                                 }
+                                                disabled={wishlistLoading}
                                                 aria-label={
                                                     saved
                                                         ? "Remove from wishlist"

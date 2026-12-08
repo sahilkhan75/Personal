@@ -16,7 +16,6 @@ import {
 
 export default function Navbar() {
     const [menuOpen, setMenuOpen] = useState(false);
-    const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
     const { bagCount } = useCart();
     const { user, logout } = useAuth();
@@ -25,15 +24,15 @@ export default function Navbar() {
     const closeMenu = () => setMenuOpen(false);
 
     const handleAccountClick = () => {
-        setAccountMenuOpen(false);
         navigate(user ? "/account" : "/login");
     };
 
-    const handleLogout = () => {
-        logout();
-        setAccountMenuOpen(false);
-        closeMenu();
-        navigate("/login");
+    const handleLogout = async () => {
+        const signedOut = await logout();
+        if (signedOut) {
+            closeMenu();
+            navigate("/login");
+        }
     };
 
     return (

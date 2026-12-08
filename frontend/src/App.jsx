@@ -20,6 +20,7 @@ import AdminLogin from "./Pages/AdminLogin.jsx";
 
 import Navbar from "./components/Navbar.jsx";
 import Footer from "./components/Footer.jsx";
+import ApiFeedback from "./components/ApiFeedback.jsx";
 
 import { CartProvider } from "./context/CartContext.jsx";
 import { WishlistProvider } from "./context/WishlistContext.jsx";
@@ -35,6 +36,7 @@ function App() {
         <WishlistProvider>
           <BrowserRouter>
             <Navbar />
+            <ApiFeedback />
 
             <Routes>
               {/* Customer Pages */}

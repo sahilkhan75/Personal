@@ -1,0 +1,25 @@
+services:
+  mongo:
+    image: mongo:8.0.10
+    command: ["mongod", "--port", "27018", "--replSet", "rs0", "--bind_ip_all"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27018:27018"
+    volumes:
+      - mongo-data:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/01-replica-set.js:ro
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --port
+        - "27018"
+        - --quiet
+        - --eval
+        - "if (db.hello().isWritablePrimary) quit(0); quit(1)"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mongo-data:

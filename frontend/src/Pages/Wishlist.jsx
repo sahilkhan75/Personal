@@ -8,17 +8,18 @@ function Wishlist() {
     const {
         wishlistItems,
         removeFromWishlist,
+        isLoading,
     } = useWishlist();
 
     const { addToBag } = useCart();
 
-    const handleMoveToBag = (product) => {
+    const handleMoveToBag = async (product) => {
         if (product.badge === "COMING SOON") {
             return;
         }
 
-        addToBag(product, "M", 1);
-        removeFromWishlist(product.id);
+        const added = await addToBag(product, "M", 1);
+        if (added) await removeFromWishlist(product.id);
     };
 
     return (
@@ -35,7 +36,11 @@ function Wishlist() {
                 </div>
             </div>
 
-            {wishlistItems.length === 0 ? (
+            {isLoading ? (
+                <p className="py-16 text-center text-sm text-neutral-500">
+                    Loading your wishlist…
+                </p>
+            ) : wishlistItems.length === 0 ? (
                 <div className="wishlist-empty">
                     <Heart size={38} strokeWidth={1.2} />
 

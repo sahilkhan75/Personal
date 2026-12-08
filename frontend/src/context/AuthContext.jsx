@@ -1,71 +1,91 @@
-
 import {
     createContext,
     useContext,
     useEffect,
     useState,
 } from "react";
+import { api } from "../api/client.js";
 
 const AuthContext = createContext(null);
 
-const CUSTOMER_STORAGE_KEY = "4b-demo-customer";
-
 export function AuthProvider({ children }) {
+    const [user, setUser] = useState(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState("");
 
-    // Restore the demo customer profile after refresh
-    const [user, setUser] = useState(() => {
-        try {
-            const savedUser = localStorage.getItem(CUSTOMER_STORAGE_KEY);
-
-            return savedUser ? JSON.parse(savedUser) : null;
-        } catch {
-            return null;
-        }
-    });
-
-    // Save customer profile whenever authentication changes
     useEffect(() => {
+        let isCurrent = true;
+        api.auth.current()
+            .then((response) => {
+                if (!isCurrent) return;
+                setUser(response.user);
+                setError("");
+            })
+            .catch((requestError) => {
+                if (!isCurrent) return;
+                if (requestError.status !== 401) {
+                    setError(requestError.message || "Unable to load your account.");
+                }
+                setUser(null);
+            })
+            .finally(() => {
+                if (isCurrent) setIsLoading(false);
+            });
+
+        return () => {
+            isCurrent = false;
+        };
+    }, []);
+
+    const login = async (credentials) => {
+        const response = await api.auth.login(credentials);
+        setUser(response.user);
+        setError("");
+        return response.user;
+    };
+
+    const adminLogin = async (credentials) => {
+        const response = await api.auth.adminLogin(credentials);
+        setUser(response.user);
+        setError("");
+        return response.user;
+    };
+
+    const signup = async (details) => {
+        const response = await api.auth.register(details);
+        setUser(response.user);
+        setError("");
+        return response.user;
+    };
+
+    const logout = async () => {
         try {
-            if (user) {
-                localStorage.setItem(
-                    CUSTOMER_STORAGE_KEY,
-                    JSON.stringify(user)
-                );
-            } else {
-                localStorage.removeItem(CUSTOMER_STORAGE_KEY);
-            }
-        } catch (error) {
-            console.error("Unable to save customer session:", error);
+            await api.auth.logout();
+            setUser(null);
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to sign out.");
+            return false;
         }
-    }, [user]);
+        return true;
+    };
 
-    // Customer login
-    function login(userData) {
-        setUser({
-            ...userData,
-            email: userData.email.trim().toLowerCase(),
-        });
-    }
-
-    // Customer registration
-    function signup(userData) {
-        setUser({
-            ...userData,
-            email: userData.email.trim().toLowerCase(),
-        });
-    }
-
-    // Customer logout
-    function logout() {
-        setUser(null);
-    }
+    const setDefaultAddressId = (defaultAddressId) => {
+        setUser((current) => current && ({ ...current, defaultAddressId }));
+    };
 
     const value = {
         user,
+        isLoading,
+        error,
+        clearError: () => setError(""),
         login,
+        adminLogin,
         signup,
         logout,
+        setDefaultAddressId,
         isAuthenticated: Boolean(user),
+        isAdmin: Boolean(user?.roles?.includes("ROLE_ADMIN")),
     };
 
     return (
@@ -75,13 +95,12 @@ export function AuthProvider({ children }) {
     );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
     const context = useContext(AuthContext);
 
     if (!context) {
-        throw new Error(
-            "useAuth must be used inside AuthProvider"
-        );
+        throw new Error("useAuth must be used inside AuthProvider");
     }
 
     return context;

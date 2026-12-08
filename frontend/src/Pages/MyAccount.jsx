@@ -35,9 +35,9 @@ function MyAccount() {
         );
     }
 
-    const handleLogout = () => {
-        logout();
-        navigate("/login");
+    const handleLogout = async () => {
+        const signedOut = await logout();
+        if (signedOut) navigate("/login");
     };
 
     const displayName = user.name?.trim() || "4B Customer";
@@ -128,8 +128,7 @@ function MyAccount() {
                         )}
 
                         <p className="mt-7 text-xs leading-5 text-neutral-500">
-                            Your profile is currently stored only in the frontend session.
-                            Persistent customer accounts will be connected to the backend.
+                            Your profile and account activity are managed by 4B Studio.
                         </p>
                     </div>
 

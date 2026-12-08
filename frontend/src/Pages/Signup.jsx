@@ -21,6 +21,7 @@ function Signup() {
 
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState("");
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const handleChange = (event) => {
         setFormData((previous) => ({
@@ -29,7 +30,7 @@ function Signup() {
         }));
     };
 
-    const handleSubmit = (event) => {
+    const handleSubmit = async (event) => {
         event.preventDefault();
         setError("");
 
@@ -43,8 +44,8 @@ function Signup() {
             return;
         }
 
-        if (formData.password.length < 8) {
-            setError("Your password must contain at least 8 characters.");
+        if (formData.password.length < 12) {
+            setError("Your password must contain at least 12 characters.");
             return;
         }
 
@@ -53,15 +54,20 @@ function Signup() {
             return;
         }
 
-        // Frontend demo only. The Java backend will handle
-        // real registration, password hashing and verification.
-        signup({
-            name: formData.name.trim(),
-            email: formData.email.trim().toLowerCase(),
-            phone: formData.phone,
-        });
-
-        navigate(redirectTo, { replace: true });
+        setIsSubmitting(true);
+        try {
+            await signup({
+                name: formData.name.trim(),
+                email: formData.email.trim().toLowerCase(),
+                phone: formData.phone.trim(),
+                password: formData.password,
+            });
+            navigate(redirectTo, { replace: true });
+        } catch (requestError) {
+            setError(requestError.message || "Unable to create your account.");
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return (
@@ -172,7 +178,7 @@ function Signup() {
                                     required
                                     value={formData.password}
                                     onChange={handleChange}
-                                    placeholder="At least 8 characters"
+                                    placeholder="At least 12 characters"
                                     className="min-w-0 flex-1 px-4 py-3.5 text-sm outline-none"
                                 />
                                 <button
@@ -211,9 +217,10 @@ function Signup() {
 
                         <button
                             type="submit"
+                            disabled={isSubmitting}
                             className="flex w-full items-center justify-center gap-3 bg-black px-5 py-4 text-xs font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-neutral-800"
                         >
-                            Create Account <ArrowRight size={15} />
+                            {isSubmitting ? "Creating Account…" : "Create Account"} <ArrowRight size={15} />
                         </button>
 
                         <p className="text-xs leading-5 text-neutral-500">

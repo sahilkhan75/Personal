@@ -14,8 +14,7 @@ import {
     Eye,
     X,
 } from "lucide-react";
-
-const STORAGE_KEY = "4b-demo-orders";
+import { api, toStorefrontOrder } from "../api/client.js";
 
 const statuses = [
     "All",
@@ -27,67 +26,57 @@ const statuses = [
 
 function AdminOrders() {
     const [orders, setOrders] = useState([]);
+    const [totalOrders, setTotalOrders] = useState(0);
+    const [dashboard, setDashboard] = useState(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState("");
     const [search, setSearch] = useState("");
     const [activeStatus, setActiveStatus] = useState("All");
     const [selectedOrder, setSelectedOrder] = useState(null);
 
-    // Load orders from localStorage
     useEffect(() => {
-        function loadOrders() {
-            try {
-                const savedOrders = JSON.parse(
-                    localStorage.getItem(STORAGE_KEY) || "[]"
-                );
-
-                setOrders(Array.isArray(savedOrders) ? savedOrders : []);
-            } catch (error) {
-                console.error("Unable to load orders:", error);
-                setOrders([]);
-            }
-        }
-
-        loadOrders();
-
-        // Listen for changes made in another browser tab
-        window.addEventListener("storage", loadOrders);
+        let isCurrent = true;
+        Promise.all([
+            api.orders.adminList({ search, status: activeStatus }),
+            api.orders.dashboard(),
+        ])
+            .then(([page, summary]) => {
+                if (!isCurrent) return;
+                const loadedOrders = page.content.map(toStorefrontOrder);
+                setOrders(loadedOrders);
+                setTotalOrders(page.totalElements);
+                setDashboard(summary);
+                setSelectedOrder((selected) => selected
+                    ? loadedOrders.find((order) => order.id === selected.id) || null
+                    : null);
+                setError("");
+            })
+            .catch((requestError) => {
+                if (isCurrent) setError(requestError.message || "Unable to load orders.");
+            })
+            .finally(() => {
+                if (isCurrent) setIsLoading(false);
+            });
 
         return () => {
-            window.removeEventListener("storage", loadOrders);
+            isCurrent = false;
         };
-    }, []);
+    }, [search, activeStatus]);
 
-    // Save updated orders
-    function saveOrders(updatedOrders) {
+    async function updateStatus(order, newStatus) {
         try {
-            localStorage.setItem(
-                STORAGE_KEY,
-                JSON.stringify(updatedOrders)
+            const updated = toStorefrontOrder(
+                await api.orders.updateStatus(order.id, newStatus)
             );
-
-            setOrders(updatedOrders);
-
-            if (selectedOrder) {
-                const updatedSelectedOrder = updatedOrders.find(
-                    (order) => order.orderId === selectedOrder.orderId
-                );
-
-                setSelectedOrder(updatedSelectedOrder || null);
-            }
-        } catch (error) {
-            console.error("Unable to save orders:", error);
-            alert("Unable to save changes. Please try again.");
+            setOrders((current) => current.map((item) =>
+                item.id === updated.id ? updated : item
+            ));
+            setSelectedOrder(updated);
+            setDashboard(await api.orders.dashboard());
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to update this order.");
         }
-    }
-
-    // Update order status
-    function updateStatus(orderId, newStatus) {
-        const updatedOrders = orders.map((order) =>
-            order.orderId === orderId
-                ? { ...order, status: newStatus }
-                : order
-        );
-
-        saveOrders(updatedOrders);
     }
 
     // Get customer name from old or new order structure
@@ -148,21 +137,13 @@ function AdminOrders() {
     }, [orders, activeStatus, search]);
 
     // Order statistics
-    const counts = useMemo(() => ({
-        total: orders.length,
-        processing: orders.filter(
-            (order) => (order.status || "Processing") === "Processing"
-        ).length,
-        shipped: orders.filter(
-            (order) => order.status === "Shipped"
-        ).length,
-        delivered: orders.filter(
-            (order) => order.status === "Delivered"
-        ).length,
-        cancelled: orders.filter(
-            (order) => order.status === "Cancelled"
-        ).length,
-    }), [orders]);
+    const counts = {
+        total: dashboard?.totalOrders ?? 0,
+        processing: dashboard?.processingOrders ?? 0,
+        shipped: dashboard?.shippedOrders ?? 0,
+        delivered: dashboard?.deliveredOrders ?? 0,
+        cancelled: dashboard?.cancelledOrders ?? 0,
+    };
 
     // Status badge styles
     function getStatusStyle(status) {
@@ -246,6 +227,12 @@ function AdminOrders() {
                     </Link>
                 </div>
 
+                {error && (
+                    <p role="alert" className="mb-6 border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                        {error}
+                    </p>
+                )}
+
                 {/* Statistics */}
                 <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
                     {[
@@ -310,7 +297,7 @@ function AdminOrders() {
                                 </h2>
 
                                 <p className="mt-1 text-xs text-neutral-500">
-                                    {filteredOrders.length} orders found
+                                    {totalOrders} orders found
                                 </p>
                             </div>
 
@@ -348,7 +335,15 @@ function AdminOrders() {
                     </div>
 
                     {/* Empty State */}
-                    {filteredOrders.length === 0 ? (
+                    {isLoading ? (
+                        <p className="py-16 text-center text-sm text-neutral-500">
+                            Loading orders…
+                        </p>
+                    ) : error && orders.length === 0 ? (
+                        <p role="alert" className="p-6 text-sm text-red-800">
+                            {error}
+                        </p>
+                    ) : filteredOrders.length === 0 ? (
                         <div className="px-6 py-20 text-center">
                             <ShoppingBag
                                 size={32}
@@ -437,7 +432,7 @@ function AdminOrders() {
                 {/* Footer Note */}
                 <div className="mt-8 flex items-center gap-2 text-xs text-neutral-400">
                     <Package size={14} />
-                    4B Studio Admin Panel — Demo Version
+                    4B Studio Admin Panel
                 </div>
             </div>
 
@@ -586,14 +581,18 @@ function AdminOrders() {
                                         value={selectedOrder.status || "Processing"}
                                         onChange={(e) =>
                                             updateStatus(
-                                                selectedOrder.orderId,
+                                                selectedOrder,
                                                 e.target.value
                                             )
                                         }
                                         className="min-h-12 flex-1 border border-neutral-200 bg-white px-4 text-sm outline-none focus:border-black"
                                     >
-                                        {statuses
-                                            .filter((status) => status !== "All")
+                                        {[selectedOrder.status, ...(selectedOrder.status === "Processing"
+                                            ? ["Shipped", "Cancelled"]
+                                            : selectedOrder.status === "Shipped"
+                                                ? ["Delivered"]
+                                                : [])]
+                                            .filter(Boolean)
                                             .map((status) => (
                                                 <option key={status} value={status}>
                                                     {status}
@@ -605,7 +604,7 @@ function AdminOrders() {
                                         <button
                                             onClick={() =>
                                                 updateStatus(
-                                                    selectedOrder.orderId,
+                                                    selectedOrder,
                                                     getNextStatus(selectedOrder.status || "Processing")
                                                 )
                                             }
@@ -618,7 +617,7 @@ function AdminOrders() {
                                 </div>
 
                                 <p className="mt-3 text-xs text-neutral-400">
-                                    Status changes are saved in this browser's demo storage.
+                                    Status changes are saved to the backend.
                                 </p>
                             </div>
                         </div>

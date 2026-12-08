@@ -23,6 +23,8 @@ export default function Bag() {
         cartItems,
         bagCount,
         subtotal,
+        isLoading,
+        error,
         removeFromBag,
         updateQuantity,
     } = useCart();
@@ -45,7 +47,11 @@ export default function Bag() {
                 </p>
             </div>
 
-            {cartItems.length === 0 ? (
+            {isLoading ? (
+                <div className="bag-empty">
+                    <p>Loading your bag…</p>
+                </div>
+            ) : cartItems.length === 0 ? (
                 <div className="bag-empty">
                     <ShoppingBag size={38} strokeWidth={1} />
 
@@ -65,6 +71,11 @@ export default function Bag() {
                 </div>
             ) : (
                 <div className="bag-layout">
+                    {error && (
+                        <p className="text-sm text-red-700" role="alert">
+                            {error}
+                        </p>
+                    )}
                     <div className="bag-items">
                         <div className="bag-list-heading">
                             <span>PRODUCT</span>

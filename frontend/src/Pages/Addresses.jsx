@@ -2,9 +2,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, MapPin, Pencil, Trash2, Check, X } from "lucide-react";
-
-const STORAGE_KEY = "4b-demo-addresses";
-const DEFAULT_ADDRESS_KEY = "4b-demo-default-address";
+import { api } from "../api/client.js";
+import { useAuth } from "../context/AuthContext.jsx";
 
 const emptyAddress = {
     fullName: "",
@@ -17,88 +16,50 @@ const emptyAddress = {
     addressType: "Home",
 };
 
-function loadAddresses() {
-    try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        const parsed = saved ? JSON.parse(saved) : [];
-
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (error) {
-        console.error("Unable to load saved addresses:", error);
-        return [];
-    }
-}
-
-function loadDefaultAddressId() {
-    try {
-        return localStorage.getItem(DEFAULT_ADDRESS_KEY) || null;
-    } catch (error) {
-        console.error("Unable to load default address:", error);
-        return null;
-    }
-}
-
 export default function Addresses() {
-    const [addresses, setAddresses] = useState(loadAddresses);
+    const { user, setDefaultAddressId } = useAuth();
+    const [addresses, setAddresses] = useState([]);
     const [form, setForm] = useState(emptyAddress);
     const [editingId, setEditingId] = useState(null);
     const [showForm, setShowForm] = useState(false);
-    const [defaultId, setDefaultId] = useState(loadDefaultAddressId);
+    const [defaultId, setDefaultId] = useState(user?.defaultAddressId || null);
     const [error, setError] = useState("");
+    const [message, setMessage] = useState("");
+    const [isLoading, setIsLoading] = useState(true);
 
-    // Save addresses safely
     useEffect(() => {
-        try {
-            localStorage.setItem(
-                STORAGE_KEY,
-                JSON.stringify(addresses)
-            );
-        } catch (error) {
-            console.error("Unable to save addresses:", error);
-        }
-    }, [addresses]);
+        let isCurrent = true;
+        api.addresses.list()
+            .then((result) => {
+                if (!isCurrent) return;
+                setAddresses(result);
+                setDefaultId(user?.defaultAddressId || result[0]?.id || null);
+            })
+            .catch((requestError) => {
+                if (isCurrent) {
+                    setError(requestError.message || "Unable to load saved addresses.");
+                }
+            })
+            .finally(() => {
+                if (isCurrent) setIsLoading(false);
+            });
 
-    // Ensure the default address always exists
-    useEffect(() => {
-        if (addresses.length === 0) {
-            if (defaultId !== null) {
-                setDefaultId(null);
-            }
-
-            return;
-        }
-
-        const defaultExists = addresses.some(
-            (address) => address.id === defaultId
-        );
-
-        if (!defaultExists) {
-            setDefaultId(addresses[0].id);
-        }
-    }, [addresses, defaultId]);
-
-    // Save the default address safely
-    useEffect(() => {
-        try {
-            if (defaultId) {
-                localStorage.setItem(DEFAULT_ADDRESS_KEY, defaultId);
-            } else {
-                localStorage.removeItem(DEFAULT_ADDRESS_KEY);
-            }
-        } catch (error) {
-            console.error("Unable to save default address:", error);
-        }
-    }, [defaultId]);
+        return () => {
+            isCurrent = false;
+        };
+    }, [user?.defaultAddressId]);
 
     const updateField = (e) => {
         setForm({ ...form, [e.target.name]: e.target.value });
         setError("");
+        setMessage("");
     };
 
     const openAddForm = () => {
         setForm(emptyAddress);
         setEditingId(null);
         setError("");
+        setMessage("");
         setShowForm(true);
     };
 
@@ -116,6 +77,7 @@ export default function Addresses() {
 
         setEditingId(address.id);
         setError("");
+        setMessage("");
         setShowForm(true);
     };
 
@@ -126,8 +88,10 @@ export default function Addresses() {
         setError("");
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        setError("");
+        setMessage("");
 
         if (!/^[6-9]\d{9}$/.test(form.phone.trim())) {
             setError("Enter a valid 10-digit Indian mobile number.");
@@ -150,44 +114,58 @@ export default function Addresses() {
             state: form.state.trim(),
         };
 
-        if (editingId) {
-            setAddresses((previous) =>
-                previous.map((address) =>
-                    address.id === editingId
-                        ? { ...address, ...cleanedAddress }
-                        : address
-                )
-            );
-        } else {
-            const newAddress = {
-                ...cleanedAddress,
-                id: crypto.randomUUID
-                    ? crypto.randomUUID()
-                    : String(Date.now()),
-            };
-
-            setAddresses((previous) => [...previous, newAddress]);
-
-            if (addresses.length === 0) {
-                setDefaultId(newAddress.id);
+        try {
+            if (editingId) {
+                const updated = await api.addresses.update(editingId, cleanedAddress);
+                setAddresses((previous) => previous.map((address) =>
+                    address.id === editingId ? updated : address
+                ));
+            } else {
+                const created = await api.addresses.create(cleanedAddress);
+                setAddresses((previous) => [...previous, created]);
+                if (addresses.length === 0) {
+                    setDefaultId(created.id);
+                    setDefaultAddressId(created.id);
+                }
             }
+            setMessage(editingId ? "Address updated." : "Address saved.");
+            closeForm();
+        } catch (requestError) {
+            setError(requestError.message || "Unable to save this address.");
         }
-
-        closeForm();
     };
 
-    const deleteAddress = (id) => {
+    const deleteAddress = async (id) => {
         if (!window.confirm("Are you sure you want to delete this address?")) {
             return;
         }
 
-        setAddresses((previous) =>
-            previous.filter((address) => address.id !== id)
-        );
+        try {
+            await api.addresses.remove(id);
+            const remaining = addresses.filter((address) => address.id !== id);
+            setAddresses(remaining);
+            if (defaultId === id) {
+                const nextDefaultId = remaining[0]?.id || null;
+                setDefaultId(nextDefaultId);
+                setDefaultAddressId(nextDefaultId);
+            }
+            setMessage("Address deleted.");
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to delete this address.");
+        }
     };
 
-    const makeDefault = (id) => {
-        setDefaultId(id);
+    const makeDefault = async (id) => {
+        try {
+            await api.addresses.setDefault(id);
+            setDefaultId(id);
+            setDefaultAddressId(id);
+            setMessage("Default address updated.");
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to update the default address.");
+        }
     };
 
     return (
@@ -228,6 +206,13 @@ export default function Addresses() {
             </nav>
 
             <section className="addresses-content">
+                {isLoading && (
+                    <p className="py-8 text-sm text-neutral-500">
+                        Loading saved addresses…
+                    </p>
+                )}
+                {error && <p role="alert" className="address-form-error">{error}</p>}
+                {message && <p role="status" className="py-3 text-sm text-green-800">{message}</p>}
                 <div className="addresses-list-heading">
                     <h2>SAVED ADDRESSES</h2>
                     <span>{addresses.length} SAVED</span>
@@ -400,7 +385,7 @@ export default function Addresses() {
                     </form>
                 )}
 
-                {addresses.length > 0 ? (
+                {!isLoading && addresses.length > 0 ? (
                     <div className="addresses-grid">
                         {addresses.map((address) => {
                             const isDefault = defaultId === address.id;
@@ -474,7 +459,7 @@ export default function Addresses() {
                         })}
                     </div>
                 ) : (
-                    !showForm && (
+                    !isLoading && !showForm && (
                         <div className="addresses-empty">
                             <MapPin size={30} strokeWidth={1.2} />
                             <h3>NO SAVED ADDRESSES</h3>
@@ -493,10 +478,6 @@ export default function Addresses() {
                     )
                 )}
 
-                <p className="addresses-demo-note">
-                    DEMO PREVIEW — Addresses are stored in this browser only.
-                    Account synchronization will be added with the backend.
-                </p>
             </section>
         </main>
     );

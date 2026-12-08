@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
     ArrowLeft,
@@ -10,6 +10,7 @@ import {
     Package,
 } from "lucide-react";
 import { useProducts } from "../context/ProductContext.jsx";
+import { PRODUCT_SIZES } from "../data/products.js";
 
 const emptyForm = {
     name: "",
@@ -30,16 +31,34 @@ const formatPrice = (price) =>
     }).format(Number(price) || 0);
 
 function AdminProducts() {
-    const { products, addProduct, updateProduct, deleteProduct } =
-        useProducts();
+    const {
+        products,
+        addProduct,
+        updateProduct,
+        deleteProduct,
+        refreshAdminProducts,
+    } = useProducts();
 
     const [form, setForm] = useState(emptyForm);
+    const [inventory, setInventory] = useState(() => Object.fromEntries(
+        PRODUCT_SIZES.map((size) => [size, 10])
+    ));
     const [editingId, setEditingId] = useState(null);
     const [showForm, setShowForm] = useState(false);
     const [message, setMessage] = useState("");
 
     const inputClass =
         "w-full border border-neutral-300 bg-white px-4 py-3 text-sm outline-none focus:border-black";
+
+    useEffect(() => {
+        let isCurrent = true;
+        refreshAdminProducts().catch((requestError) => {
+            if (isCurrent) setMessage(requestError.message || "Unable to load products.");
+        });
+        return () => {
+            isCurrent = false;
+        };
+    }, [refreshAdminProducts]);
 
     function handleChange(event) {
         const { name, value } = event.target;
@@ -52,12 +71,14 @@ function AdminProducts() {
 
     function openAddForm() {
         setForm(emptyForm);
+        setInventory(Object.fromEntries(PRODUCT_SIZES.map((size) => [size, 10])));
         setEditingId(null);
         setMessage("");
         setShowForm(true);
     }
 
     function openEditForm(product) {
+        const primaryVariant = product.variants?.[0];
         setForm({
             name: product.name || "",
             category: product.category || "T-Shirts",
@@ -68,6 +89,10 @@ function AdminProducts() {
             image: product.image || product.images?.[0] || "",
             secondImage: product.images?.[1] || "",
         });
+        setInventory(Object.fromEntries(PRODUCT_SIZES.map((size) => [
+            size,
+            primaryVariant?.sizes?.find((stock) => stock.size === size)?.stock ?? "",
+        ])));
 
         setEditingId(product.id);
         setMessage("");
@@ -76,7 +101,7 @@ function AdminProducts() {
         window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    function handleSubmit(event) {
+    async function handleSubmit(event) {
         event.preventDefault();
 
         const price = Number(form.price);
@@ -96,10 +121,24 @@ function AdminProducts() {
             return;
         }
 
+        const existingProduct = products.find((product) => product.id === editingId);
+        const primaryVariant = {
+            color: form.color.trim(),
+            image: form.image.trim(),
+            images: [
+                form.image.trim(),
+                ...(form.secondImage.trim() ? [form.secondImage.trim()] : []),
+            ],
+            sizes: PRODUCT_SIZES.map((size) => ({
+                size,
+                stock: inventory[size] === "" ? null : Number(inventory[size]),
+            })),
+        };
         const productData = {
             name: form.name.trim().toUpperCase(),
             category: form.category,
             price,
+            status: form.badge === "COMING SOON" ? "COMING_SOON" : "ACTIVE",
             badge: form.badge,
             color: form.color.trim(),
             description: form.description.trim(),
@@ -110,30 +149,40 @@ function AdminProducts() {
                     ? [form.secondImage.trim()]
                     : []),
             ],
+            variants: existingProduct?.variants?.length
+                ? [primaryVariant, ...existingProduct.variants.slice(1)]
+                : [primaryVariant],
         };
 
-        if (editingId !== null) {
-            updateProduct(editingId, productData);
-            setMessage("Product updated successfully.");
-        } else {
-            addProduct(productData);
-            setMessage("Product added successfully.");
+        try {
+            if (editingId !== null) {
+                await updateProduct(editingId, productData);
+                setMessage("Product updated successfully.");
+            } else {
+                await addProduct(productData);
+                setMessage("Product added successfully.");
+            }
+            setForm(emptyForm);
+            setEditingId(null);
+            setShowForm(false);
+        } catch (requestError) {
+            setMessage(requestError.message || "Unable to save product.");
         }
-
-        setForm(emptyForm);
-        setEditingId(null);
-        setShowForm(false);
     }
 
-    function handleDelete(product) {
+    async function handleDelete(product) {
         const confirmed = window.confirm(
             `Are you sure you want to delete ${product.name}?`
         );
 
         if (!confirmed) return;
 
-        deleteProduct(product.id);
-        setMessage(`${product.name} deleted successfully.`);
+        try {
+            await deleteProduct(product.id);
+            setMessage(`${product.name} deleted successfully.`);
+        } catch (requestError) {
+            setMessage(requestError.message || "Unable to delete product.");
+        }
     }
 
     return (
@@ -266,6 +315,30 @@ function AdminProducts() {
                                         required
                                     />
                                 </label>
+
+                                <fieldset className="grid gap-3 sm:col-span-2">
+                                    <legend className="text-xs font-medium">
+                                        Inventory by size
+                                    </legend>
+                                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                                        {PRODUCT_SIZES.map((size) => (
+                                            <label className="grid gap-2 text-xs" key={size}>
+                                                {size}
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    max="1000000"
+                                                    value={inventory[size]}
+                                                    onChange={(event) => setInventory((current) => ({
+                                                        ...current,
+                                                        [size]: event.target.value,
+                                                    }))}
+                                                    className={inputClass}
+                                                />
+                                            </label>
+                                        ))}
+                                    </div>
+                                </fieldset>
 
                                 <label className="grid gap-2 text-xs font-medium sm:col-span-2">
                                     Product Status

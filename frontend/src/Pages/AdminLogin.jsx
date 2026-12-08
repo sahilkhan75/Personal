@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
     ArrowLeft,
     ArrowRight,
@@ -9,37 +9,40 @@ import {
     LockKeyhole,
     Mail,
 } from "lucide-react";
-
-const ADMIN_EMAIL = "sahilkhanworkmail@gmail.com";
+import { useAuth } from "../context/AuthContext.jsx";
 
 function AdminLogin() {
     const navigate = useNavigate();
+    const location = useLocation();
+    const { adminLogin } = useAuth();
 
     const [showPassword, setShowPassword] = useState(false);
-    const [email, setEmail] = useState(ADMIN_EMAIL);
+    const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [message, setMessage] = useState("");
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
-    function handleLogin(e) {
+    async function handleLogin(e) {
         e.preventDefault();
         setMessage("");
 
-        const normalizedEmail = email.trim().toLowerCase();
-
-        if (!normalizedEmail || !password.trim()) {
+        if (!email.trim() || !password) {
             setMessage("Please enter your email and password.");
             return;
         }
 
-        if (normalizedEmail !== ADMIN_EMAIL) {
-            setMessage("This email is not authorized for admin access.");
-            return;
+        setIsSubmitting(true);
+        try {
+            await adminLogin({
+                email: email.trim().toLowerCase(),
+                password,
+            });
+            navigate(location.state?.from?.pathname || "/admin", { replace: true });
+        } catch (requestError) {
+            setMessage(requestError.message || "Unable to sign in.");
+        } finally {
+            setIsSubmitting(false);
         }
-
-        // Temporary frontend demo authentication only
-        sessionStorage.setItem("4b-admin-demo-auth", "true");
-
-        navigate("/admin", { replace: true });
     }
 
     return (
@@ -160,9 +163,10 @@ function AdminLogin() {
                         {/* Submit */}
                         <button
                             type="submit"
+                            disabled={isSubmitting}
                             className="flex h-12 w-full items-center justify-center gap-2 bg-black text-xs font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-neutral-800"
                         >
-                            Sign In
+                            {isSubmitting ? "Signing In…" : "Sign In"}
                             <ArrowRight size={16} />
                         </button>
 
@@ -174,7 +178,7 @@ function AdminLogin() {
                             <ShieldCheck size={14} />
 
                             <span className="text-[10px] uppercase tracking-widest">
-                                Admin Demo Access
+                                Secure administrator access
                             </span>
                         </div>
 

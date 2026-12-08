@@ -25,9 +25,13 @@ const formatPrice = (price) =>
 export default function ProductDetails() {
     const { id } = useParams();
 
-    const { addToBag } = useCart();
-    const { isWishlisted, toggleWishlist } = useWishlist();
-    const { products } = useProducts();
+    const { addToBag, error: cartError } = useCart();
+    const {
+        isWishlisted,
+        toggleWishlist,
+        error: wishlistError,
+    } = useWishlist();
+    const { products, isLoading: productsLoading } = useProducts();
 
     const product = products.find(
         (item) => String(item.id) === String(id)
@@ -38,6 +42,15 @@ export default function ProductDetails() {
     const [selectedSize, setSelectedSize] = useState("");
     const [quantity, setQuantity] = useState(1);
     const [message, setMessage] = useState("");
+
+    if (productsLoading && !product) {
+        return (
+            <section className="product-not-found">
+                <p className="eyebrow">4B STUDIO</p>
+                <h1>LOADING PRODUCT</h1>
+            </section>
+        );
+    }
 
     if (!product) {
         return (
@@ -122,14 +135,15 @@ export default function ProductDetails() {
 
     const saved = isWishlisted(product.id);
 
-    function handleToggleWishlist() {
-        toggleWishlist({
+    async function handleToggleWishlist() {
+        const updated = await toggleWishlist({
             ...product,
             color: selectedVariant.color,
             image: currentImage || product.image,
             images: variantImages,
             selectedColor: selectedVariant.color,
         });
+        if (updated) setMessage("");
     }
 
     function handleColorChange(color) {
@@ -146,7 +160,7 @@ export default function ProductDetails() {
         setMessage("");
     }
 
-    function handleAddToBag() {
+    async function handleAddToBag() {
         if (!isActive) {
             setMessage("This product is currently unavailable.");
             return;
@@ -180,11 +194,12 @@ export default function ProductDetails() {
             selectedColor: selectedVariant.color,
         };
 
-        addToBag(cartProduct, selectedSize, quantity);
-
-        setMessage(
-            `${product.name} (${selectedVariant.color}, Size ${selectedSize}) added to your bag.`
-        );
+        const added = await addToBag(cartProduct, selectedSize, quantity);
+        if (added) {
+            setMessage(
+                `${product.name} (${selectedVariant.color}, Size ${selectedSize}) added to your bag.`
+            );
+        }
     }
 
     return (
@@ -416,6 +431,11 @@ export default function ProductDetails() {
                     {message && (
                         <p className="detail-feedback" role="status">
                             {message}
+                        </p>
+                    )}
+                    {(cartError || wishlistError) && (
+                        <p className="text-sm text-red-700" role="alert">
+                            {cartError || wishlistError}
                         </p>
                     )}
 

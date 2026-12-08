@@ -1,230 +1,161 @@
-
 import {
     createContext,
+    useCallback,
     useContext,
     useEffect,
     useMemo,
+    useRef,
     useState,
 } from "react";
+import { api } from "../api/client.js";
+import { useAuth } from "./AuthContext.jsx";
 
 const CartContext = createContext(null);
-const CART_STORAGE_KEY = "4b-demo-bag";
 
-function getCartItemKey(item) {
-    return [
-        String(item.id),
-        String(item.selectedColor || item.color || "Default").toLowerCase(),
-        String(item.size || "M").toUpperCase(),
-    ].join("::");
-}
+function mapCartItem(item) {
+    const selectedColor = item.selectedColor || item.color || "Default";
 
-function normalizeCartItem(item) {
     return {
         ...item,
-        id: String(item.id),
-        color: item.selectedColor || item.color || "Default",
-        selectedColor: item.selectedColor || item.color || "Default",
-        size: String(item.size || "M").toUpperCase(),
-        quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
-        price: Math.max(0, Number(item.price) || 0),
+        id: String(item.productId),
+        cartItemId: item.id,
+        color: selectedColor,
+        selectedColor,
+        price: Number(item.price) || 0,
+        images: item.images || [],
     };
-}
-
-function loadCart() {
-    try {
-        const savedCart = localStorage.getItem(CART_STORAGE_KEY);
-
-        if (!savedCart) return [];
-
-        const parsedCart = JSON.parse(savedCart);
-
-        if (!Array.isArray(parsedCart)) return [];
-
-        const normalizedItems = parsedCart.map(normalizeCartItem);
-
-        // Merge duplicate entries using product + colour + size.
-        return normalizedItems.reduce((items, currentItem) => {
-            const currentKey = getCartItemKey(currentItem);
-
-            const existingItem = items.find(
-                (item) => getCartItemKey(item) === currentKey
-            );
-
-            if (existingItem) {
-                existingItem.quantity += currentItem.quantity;
-            } else {
-                items.push(currentItem);
-            }
-
-            return items;
-        }, []);
-    } catch (error) {
-        console.error("Unable to load 4B STUDIO bag:", error);
-        return [];
-    }
 }
 
 export function CartProvider({ children }) {
-    const [cartItems, setCartItems] = useState(loadCart);
+    const { user, isLoading: authLoading } = useAuth();
+    const previousUserId = useRef(user?.id || null);
+    const [cartItems, setCartItems] = useState([]);
+    const [subtotal, setSubtotal] = useState(0);
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    const applyCart = useCallback((cart) => {
+        setCartItems((cart.cartItems || []).map(mapCartItem));
+        setSubtotal(Number(cart.subtotal) || 0);
+    }, []);
+
+    const refreshCart = useCallback(async () => {
+        try {
+            applyCart(await api.cart.get());
+            setError("");
+        } catch (requestError) {
+            setError(requestError.message || "Unable to load your bag.");
+        } finally {
+            setIsLoading(false);
+        }
+    }, [applyCart]);
 
     useEffect(() => {
+        let isCurrent = true;
+        api.session.initializeGuest()
+            .then((cart) => {
+                if (isCurrent) applyCart(cart);
+            })
+            .catch((requestError) => {
+                if (isCurrent) setError(requestError.message || "Unable to load your bag.");
+            })
+            .finally(() => {
+                if (isCurrent) setIsLoading(false);
+            });
+
+        return () => {
+            isCurrent = false;
+        };
+    }, [applyCart]);
+
+    useEffect(() => {
+        if (authLoading) return;
+        const currentUserId = user?.id || null;
+        if (previousUserId.current !== currentUserId) {
+            previousUserId.current = currentUserId;
+            refreshCart();
+        }
+    }, [user?.id, authLoading, refreshCart]);
+
+    const addToBag = async (product, size = "M", quantity = 1) => {
+        const selectedColor = product?.selectedColor || product?.color;
+        if (!product?.id || !selectedColor || !size || quantity < 1) {
+            setError("Select an available product option before adding it to your bag.");
+            return false;
+        }
+
         try {
-            localStorage.setItem(
-                CART_STORAGE_KEY,
-                JSON.stringify(cartItems)
-            );
-        } catch (error) {
-            console.error("Unable to save 4B STUDIO bag:", error);
-        }
-    }, [cartItems]);
-
-    // Add a product or increase the existing item's quantity.
-    const addToBag = (product, size = "M", quantity = 1) => {
-        if (!product?.id) return false;
-
-        if (product.status && product.status !== "ACTIVE") {
+            applyCart(await api.cart.add({
+                productId: String(product.id),
+                size,
+                color: selectedColor,
+                quantity,
+            }));
+            setError("");
+            return true;
+        } catch (requestError) {
+            setError(requestError.message || "Unable to add this item to your bag.");
             return false;
         }
-
-        if (product.badge === "COMING SOON") {
-            return false;
-        }
-
-        const validQuantity = Math.floor(Number(quantity));
-
-        if (!Number.isInteger(validQuantity) || validQuantity < 1) {
-            return false;
-        }
-
-        const selectedSize = String(size || "M").toUpperCase();
-
-        const selectedColor =
-            product.selectedColor || product.color || "Default";
-
-        const newItem = normalizeCartItem({
-            ...product,
-            color: selectedColor,
-            selectedColor,
-            size: selectedSize,
-            quantity: validQuantity,
-        });
-
-        const newItemKey = getCartItemKey(newItem);
-
-        setCartItems((currentItems) => {
-            const existingItem = currentItems.find(
-                (item) => getCartItemKey(item) === newItemKey
-            );
-
-            if (existingItem) {
-                return currentItems.map((item) =>
-                    getCartItemKey(item) === newItemKey
-                        ? {
-                            ...item,
-                            quantity: item.quantity + validQuantity,
-                        }
-                        : item
-                );
-            }
-
-            return [...currentItems, newItem];
-        });
-
-        return true;
     };
 
-    // Remove only the matching product + colour + size.
-    const removeFromBag = (id, size, color) => {
-        setCartItems((currentItems) =>
-            currentItems.filter((item) => {
-                const matchesProduct =
-                    String(item.id) === String(id);
-
-                const matchesSize =
-                    String(item.size || "M").toUpperCase() ===
-                    String(size || "M").toUpperCase();
-
-                const matchesColor =
-                    color === undefined ||
-                    String(item.selectedColor || item.color || "Default")
-                        .toLowerCase() === String(color).toLowerCase();
-
-                return !(
-                    matchesProduct &&
-                    matchesSize &&
-                    matchesColor
-                );
-            })
-        );
-    };
-
-    // Update quantity for one specific product + colour + size.
-    const updateQuantity = (id, size, quantity, color) => {
-        const validQuantity = Math.floor(Number(quantity));
-
-        if (!Number.isInteger(validQuantity) || validQuantity < 1) {
-            return;
-        }
-
-        setCartItems((currentItems) =>
-            currentItems.map((item) => {
-                const matchesProduct =
-                    String(item.id) === String(id);
-
-                const matchesSize =
-                    String(item.size || "M").toUpperCase() ===
-                    String(size || "M").toUpperCase();
-
-                const matchesColor =
-                    color === undefined ||
-                    String(item.selectedColor || item.color || "Default")
-                        .toLowerCase() === String(color).toLowerCase();
-
-                if (
-                    matchesProduct &&
-                    matchesSize &&
-                    matchesColor
-                ) {
-                    return {
-                        ...item,
-                        quantity: validQuantity,
-                    };
-                }
-
-                return item;
-            })
-        );
-    };
-
-    const clearBag = () => setCartItems([]);
-
-    const bagCount = useMemo(
-        () =>
-            cartItems.reduce(
-                (total, item) => total + item.quantity,
-                0
-            ),
-        [cartItems]
+    const findCartItem = (id, size, color) => cartItems.find((item) =>
+        item.id === String(id)
+        && item.size?.toUpperCase() === String(size).toUpperCase()
+        && item.selectedColor?.toLowerCase() === String(color).toLowerCase()
     );
 
-    const subtotal = useMemo(
-        () =>
-            cartItems.reduce(
-                (total, item) =>
-                    total + item.price * item.quantity,
-                0
-            ),
-        [cartItems]
+    const updateQuantity = async (id, size, quantity, color) => {
+        const item = findCartItem(id, size, color);
+        if (!item) return false;
+
+        try {
+            applyCart(await api.cart.update(item.cartItemId, quantity));
+            setError("");
+            return true;
+        } catch (requestError) {
+            setError(requestError.message || "Unable to update your bag.");
+            return false;
+        }
+    };
+
+    const removeFromBag = async (id, size, color) => {
+        const item = findCartItem(id, size, color);
+        if (!item) return false;
+
+        try {
+            applyCart(await api.cart.remove(item.cartItemId));
+            setError("");
+            return true;
+        } catch (requestError) {
+            setError(requestError.message || "Unable to remove this item.");
+            return false;
+        }
+    };
+
+    const clearBag = () => {
+        setCartItems([]);
+        setSubtotal(0);
+        setError("");
+    };
+
+    const bagCount = useMemo(
+        () => cartItems.reduce((total, item) => total + item.quantity, 0),
+        [cartItems],
     );
 
     const value = {
         cartItems,
         bagCount,
         subtotal,
+        isLoading,
+        error,
+        clearError: () => setError(""),
         addToBag,
         removeFromBag,
         updateQuantity,
         clearBag,
+        refreshCart,
     };
 
     return (
@@ -234,6 +165,7 @@ export function CartProvider({ children }) {
     );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useCart() {
     const context = useContext(CartContext);
 

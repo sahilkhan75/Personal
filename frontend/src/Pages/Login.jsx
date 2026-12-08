@@ -16,7 +16,9 @@ function Login() {
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState("");
 
-    const handleSubmit = (event) => {
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
+    const handleSubmit = async (event) => {
         event.preventDefault();
         setError("");
 
@@ -25,13 +27,18 @@ function Login() {
             return;
         }
 
-        // Frontend demo only.
-        login({
-            name: "",
-            email: email.trim().toLowerCase(),
-        });
-
-        navigate(redirectTo, { replace: true });
+        setIsSubmitting(true);
+        try {
+            await login({
+                email: email.trim().toLowerCase(),
+                password,
+            });
+            navigate(redirectTo, { replace: true });
+        } catch (requestError) {
+            setError(requestError.message || "Unable to sign in.");
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return (
@@ -139,9 +146,10 @@ function Login() {
 
                             <button
                                 type="submit"
+                                disabled={isSubmitting}
                                 className="flex w-full items-center justify-center gap-3 bg-black px-5 py-4 text-xs font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-neutral-800"
                             >
-                                Sign In <ArrowRight size={15} />
+                                {isSubmitting ? "Signing In…" : "Sign In"} <ArrowRight size={15} />
                             </button>
                         </form>
 

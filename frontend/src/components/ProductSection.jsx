@@ -23,12 +23,13 @@ const formatPrice = (price) =>
 export default function ProductSection() {
     const [activeCategory, setActiveCategory] = useState("All");
 
-    const { addToBag, bagCount } = useCart();
+    const { addToBag, bagCount, isLoading: cartLoading } = useCart();
     const { products } = useProducts();
 
     const {
         isWishlisted,
         toggleWishlist,
+        isLoading: wishlistLoading,
     } = useWishlist();
 
     const filteredProducts =
@@ -38,15 +39,15 @@ export default function ProductSection() {
                 (product) => product.category === activeCategory
             );
 
-    function handleAddToBag(product) {
+    async function handleAddToBag(product) {
         if (product.badge === "COMING SOON") return;
 
-        addToBag(product, "M", 1);
-        alert(`${product.name} added to your bag.`);
+        const added = await addToBag(product, "M", 1);
+        if (added) alert(`${product.name} added to your bag.`);
     }
 
-    function handleToggleWishlist(product) {
-        toggleWishlist(product);
+    async function handleToggleWishlist(product) {
+        await toggleWishlist(product);
     }
 
     return (
@@ -86,7 +87,7 @@ export default function ProductSection() {
 
                 <div className="demo-bag-count">
                     <ShoppingBag size={16} />
-                    <span>{bagCount} IN BAG</span>
+                    <span>{cartLoading ? "LOADING BAG" : `${bagCount} IN BAG`}</span>
                 </div>
             </div>
 
@@ -125,6 +126,7 @@ export default function ProductSection() {
                                     className={`product-wishlist-button ${saved ? "is-wishlisted" : ""
                                         }`}
                                     onClick={() => handleToggleWishlist(product)}
+                                    disabled={wishlistLoading}
                                     aria-label={
                                         saved
                                             ? `Remove ${product.name} from wishlist`

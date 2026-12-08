@@ -1,5 +1,5 @@
 
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
     CheckCircle2,
     Package,
@@ -8,6 +8,7 @@ import {
     ArrowRight,
     Truck,
 } from "lucide-react";
+import { useAuth } from "../context/AuthContext.jsx";
 
 const formatPrice = (price) =>
     new Intl.NumberFormat("en-IN", {
@@ -16,31 +17,10 @@ const formatPrice = (price) =>
         maximumFractionDigits: 0,
     }).format(Number(price) || 0);
 
-function getSavedOrder() {
-    try {
-        const savedOrder = sessionStorage.getItem("4b-demo-order");
-
-        if (!savedOrder) return null;
-
-        const parsedOrder = JSON.parse(savedOrder);
-
-        if (
-            !parsedOrder ||
-            typeof parsedOrder !== "object" ||
-            !parsedOrder.orderId
-        ) {
-            return null;
-        }
-
-        return parsedOrder;
-    } catch (error) {
-        console.error("Unable to load order confirmation:", error);
-        return null;
-    }
-}
-
 function OrderSuccess() {
-    const order = getSavedOrder();
+    const location = useLocation();
+    const { user } = useAuth();
+    const order = location.state?.order;
 
     if (!order) {
         return (
@@ -108,7 +88,7 @@ function OrderSuccess() {
                     </h1>
 
                     <p className="mx-auto mt-4 max-w-lg text-sm leading-7 text-neutral-600">
-                        Your demo order has been successfully recorded.
+                        Your order has been successfully recorded.
                         Thank you for choosing 4B STUDIO.
                     </p>
 
@@ -324,38 +304,39 @@ function OrderSuccess() {
                             </p>
 
                             <p className="mt-2 text-sm font-medium">
-                                {order.paymentMethod || "Demo - No Payment"}
+                                No payment method
                             </p>
 
                             <p className="mt-1 text-xs text-neutral-500">
-                                Payment Status: {order.paymentStatus || "Not Paid"}
+                                Payment Status: Not charged
                             </p>
                         </div>
                     </div>
                 </section>
 
-                {/* Demo Notice */}
+                {/* Payment Notice */}
                 <div className="mt-8 border border-amber-200 bg-amber-50 p-5">
                     <p className="text-xs font-semibold uppercase tracking-wider text-amber-900">
-                        Demo Order Notice
+                        Payment Notice
                     </p>
 
                     <p className="mt-2 text-sm leading-6 text-amber-800">
-                        This order is stored locally in your browser for testing.
-                        No real payment has been collected and no order has been
-                        sent to a server.
+                        Your order is stored by 4B Studio. Payment processing is
+                        not enabled, so no payment has been collected.
                     </p>
                 </div>
 
                 {/* Action Buttons */}
                 <div className="mt-10 flex flex-col gap-4 sm:flex-row">
-                    <Link
-                        to="/orders"
-                        className="inline-flex flex-1 items-center justify-center gap-2 border border-black px-6 py-4 text-xs font-semibold uppercase tracking-[0.15em] transition hover:bg-neutral-100"
-                    >
-                        View My Orders
-                        <ArrowRight size={15} />
-                    </Link>
+                    {user && (
+                        <Link
+                            to="/orders"
+                            className="inline-flex flex-1 items-center justify-center gap-2 border border-black px-6 py-4 text-xs font-semibold uppercase tracking-[0.15em] transition hover:bg-neutral-100"
+                        >
+                            View My Orders
+                            <ArrowRight size={15} />
+                        </Link>
+                    )}
 
                     <Link
                         to="/shop"

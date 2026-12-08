@@ -1,16 +1,36 @@
-# React + Vite
+# 4B Studio storefront
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The storefront is a React application built with Vite. Its catalog, customer
+sessions, cart, wishlist, addresses, orders, and administration screens use the
+Spring Boot API in `../backend`.
 
-Currently, two official plugins are available:
+## Local development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Start MongoDB and the API first. From `../backend`, follow the setup in its
+[README](../backend/README.md); the local MongoDB replica set is required for
+transactional checkout.
 
-## React Compiler
+Then run the storefront from this directory:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```powershell
+npm ci
+npm run dev
+```
 
-## Expanding the ESLint configuration
+Open `http://localhost:5173`. Vite proxies `/api` requests to
+`http://localhost:8080`, so session and CSRF cookies work on the same origin.
+Set `VITE_API_BASE_URL` only when connecting to a different API base URL.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Checks
+
+```powershell
+npm run lint
+npm run build
+```
+
+For administrator access, configure `APP_BOOTSTRAP_ADMIN_EMAIL` and
+`APP_BOOTSTRAP_ADMIN_PASSWORD` when starting the backend. The password must be
+at least 16 characters; do not commit credentials.
+
+See [API flow diagrams](docs/API_FLOWS.md) for implemented request and
+authorization flows.

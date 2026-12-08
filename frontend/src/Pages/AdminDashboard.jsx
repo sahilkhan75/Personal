@@ -12,57 +12,54 @@ import {
     Clock3,
     CheckCircle,
 } from "lucide-react";
+import { api, toStorefrontOrder } from "../api/client.js";
 
 function AdminDashboard() {
+    const [dashboard, setDashboard] = useState(null);
     const [orders, setOrders] = useState([]);
+    const [error, setError] = useState("");
 
     useEffect(() => {
-        try {
-            const savedOrders = JSON.parse(
-                localStorage.getItem("4b-demo-orders") || "[]"
-            );
+        let isCurrent = true;
+        Promise.all([api.orders.dashboard(), api.orders.adminList()])
+            .then(([summary, page]) => {
+                if (!isCurrent) return;
+                setDashboard(summary);
+                setOrders(page.content.map(toStorefrontOrder));
+            })
+            .catch((requestError) => {
+                if (isCurrent) {
+                    setError(requestError.message || "Unable to load the dashboard.");
+                }
+            });
 
-            setOrders(Array.isArray(savedOrders) ? savedOrders : []);
-        } catch {
-            setOrders([]);
-        }
+        return () => {
+            isCurrent = false;
+        };
     }, []);
-
-    const totalSales = orders.reduce(
-        (total, order) => total + Number(order.total || 0),
-        0
-    );
-
-    const processingOrders = orders.filter(
-        (order) => order.status === "Processing"
-    ).length;
-
-    const deliveredOrders = orders.filter(
-        (order) => order.status === "Delivered"
-    ).length;
 
     const stats = [
         {
             title: "Total Sales",
-            value: `₹${totalSales.toLocaleString("en-IN")}`,
+            value: `₹${Number(dashboard?.totalSales || 0).toLocaleString("en-IN")}`,
             icon: IndianRupee,
-            description: "From recorded demo orders",
+            description: "From recorded orders",
         },
         {
             title: "Total Orders",
-            value: orders.length,
+            value: dashboard?.totalOrders ?? 0,
             icon: ShoppingBag,
             description: "All recorded orders",
         },
         {
             title: "Processing",
-            value: processingOrders,
+            value: dashboard?.processingOrders ?? 0,
             icon: Clock3,
             description: "Orders being processed",
         },
         {
             title: "Delivered",
-            value: deliveredOrders,
+            value: dashboard?.deliveredOrders ?? 0,
             icon: CheckCircle,
             description: "Successfully delivered",
         },
@@ -95,6 +92,18 @@ function AdminDashboard() {
                         View Store <ArrowUpRight size={15} />
                     </Link>
                 </div>
+
+                {error && (
+                    <p role="alert" className="mb-6 border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                        {error}
+                    </p>
+                )}
+
+                {dashboard === null && !error && (
+                    <p className="mb-6 text-sm text-neutral-500">
+                        Loading store activity…
+                    </p>
+                )}
 
                 {/* Statistics */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -143,7 +152,7 @@ function AdminDashboard() {
                             </div>
 
                             <Link
-                                to="/orders"
+                                to="/admin/orders"
                                 className="text-xs font-semibold uppercase tracking-wider underline underline-offset-4"
                             >
                                 View All
@@ -282,7 +291,7 @@ function AdminDashboard() {
                 {/* Footer Note */}
                 <div className="mt-10 flex items-center gap-2 text-xs text-neutral-400">
                     <LayoutDashboard size={14} />
-                    4B Studio Admin Panel — Demo Version
+                    4B Studio Admin Panel
                 </div>
 
             </div>

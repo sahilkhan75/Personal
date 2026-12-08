@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
     ArrowLeft,
@@ -10,9 +10,8 @@ import {
     Check,
 } from "lucide-react";
 import { useCart } from "../context/CartContext.jsx";
-
-const ADDRESSES_KEY = "4b-demo-addresses";
-const DEFAULT_ADDRESS_KEY = "4b-demo-default-address";
+import { useAuth } from "../context/AuthContext.jsx";
+import { api, toStorefrontOrder } from "../api/client.js";
 
 const emptyForm = {
     fullName: "",
@@ -25,70 +24,46 @@ const emptyForm = {
     pincode: "",
 };
 
-// Safely load saved addresses and select the default address.
-function loadCheckoutData() {
-    try {
-        const savedAddresses = JSON.parse(
-            localStorage.getItem(ADDRESSES_KEY) || "[]"
-        );
-
-        const addresses = Array.isArray(savedAddresses)
-            ? savedAddresses.filter(
-                (address) =>
-                    address &&
-                    typeof address === "object" &&
-                    address.id != null
-            )
-            : [];
-
-        const savedDefaultId = localStorage.getItem(DEFAULT_ADDRESS_KEY);
-
-        const defaultAddress = addresses.find(
-            (address) => String(address.id) === String(savedDefaultId)
-        );
-
-        const initialAddress = defaultAddress || addresses[0] || null;
-
-        return {
-            addresses,
-            defaultAddressId: defaultAddress
-                ? String(defaultAddress.id)
-                : null,
-            selectedAddressId: initialAddress
-                ? String(initialAddress.id)
-                : "",
-        };
-    } catch (error) {
-        console.error("Unable to load checkout addresses:", error);
-
-        return {
-            addresses: [],
-            defaultAddressId: null,
-            selectedAddressId: "",
-        };
-    }
-}
-
 function Checkout() {
-    const { cartItems, subtotal, clearBag } = useCart();
+    const { cartItems, subtotal, clearBag, isLoading: cartLoading } = useCart();
+    const { user, isLoading: authLoading, setDefaultAddressId } = useAuth();
     const navigate = useNavigate();
-
-    const [initialCheckoutData] = useState(loadCheckoutData);
-
-    const addresses = initialCheckoutData.addresses;
-    const defaultAddressId = initialCheckoutData.defaultAddressId;
-
-    const [selectedAddressId, setSelectedAddressId] = useState(
-        initialCheckoutData.selectedAddressId
-    );
-
+    const [addresses, setAddresses] = useState([]);
+    const [defaultAddressId, setDefaultAddressIdLocal] = useState(null);
+    const [selectedAddressId, setSelectedAddressId] = useState("");
+    const [addressesLoading, setAddressesLoading] = useState(true);
     const [formData, setFormData] = useState(emptyForm);
-
-    const [useNewAddress, setUseNewAddress] = useState(
-        initialCheckoutData.addresses.length === 0
-    );
-
+    const [useNewAddress, setUseNewAddress] = useState(true);
     const [error, setError] = useState("");
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
+    useEffect(() => {
+        if (authLoading) return undefined;
+        if (!user) {
+            return undefined;
+        }
+
+        let isCurrent = true;
+        api.addresses.list()
+            .then((result) => {
+                if (!isCurrent) return;
+                setAddresses(result);
+                const preferredAddressId = user.defaultAddressId || result[0]?.id || "";
+                setDefaultAddressIdLocal(preferredAddressId || null);
+                setSelectedAddressId(preferredAddressId);
+                setUseNewAddress(result.length === 0);
+            })
+            .catch((requestError) => {
+                if (isCurrent) setError(requestError.message || "Unable to load your addresses.");
+            })
+            .finally(() => {
+                if (isCurrent) setAddressesLoading(false);
+            });
+
+        return () => {
+            isCurrent = false;
+        };
+    }, [authLoading, user]);
 
     const shipping = 0;
     const total = subtotal + shipping;
@@ -113,7 +88,7 @@ function Checkout() {
     };
 
 
-    const handleSubmit = (event) => {
+    const handleSubmit = async (event) => {
         event.preventDefault();
         setError("");
 
@@ -122,140 +97,74 @@ function Checkout() {
             return;
         }
 
-        let deliveryDetails;
-
-        if (!useNewAddress && selectedAddress) {
-            deliveryDetails = {
-                fullName: selectedAddress.fullName || "",
-                phone: selectedAddress.phone || "",
-                address: selectedAddress.addressLine || "",
-                landmark: selectedAddress.landmark || "",
-                city: selectedAddress.city || "",
-                state: selectedAddress.state || "",
-                pincode: selectedAddress.pincode || "",
-                addressType: selectedAddress.addressType || "Home",
-                email: formData.email.trim(),
-            };
-        } else {
-            deliveryDetails = {
-                ...formData,
-                fullName: formData.fullName.trim(),
-                email: formData.email.trim(),
-                phone: formData.phone.trim(),
-                address: formData.address.trim(),
-                city: formData.city.trim(),
-                state: formData.state.trim(),
-                pincode: formData.pincode.trim(),
-                landmark: formData.landmark.trim(),
-            };
-        }
-
-        // Validate delivery details
-        if (!deliveryDetails.fullName) {
-            setError("Please enter the recipient's full name.");
-            return;
-        }
-
-        if (
-            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)
-        ) {
+        const email = (formData.email || user?.email || "").trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             setError("Please enter a valid email address.");
             return;
         }
 
-        if (!/^[6-9]\d{9}$/.test(deliveryDetails.phone)) {
-            setError("Please enter a valid 10-digit Indian mobile number.");
-            return;
-        }
-
-        if (
-            !deliveryDetails.address ||
-            !deliveryDetails.city ||
-            !deliveryDetails.state
-        ) {
-            setError("Please complete all required delivery address fields.");
-            return;
-        }
-
-        if (!/^\d{6}$/.test(deliveryDetails.pincode)) {
-            setError("Please enter a valid 6-digit PIN code.");
-            return;
-        }
-
-        try {
-            // Save a newly entered address automatically
-            if (useNewAddress) {
-                const newAddress = {
-                    id: crypto.randomUUID
-                        ? crypto.randomUUID()
-                        : String(Date.now()),
-                    fullName: deliveryDetails.fullName,
-                    phone: deliveryDetails.phone,
-                    pincode: deliveryDetails.pincode,
-                    addressLine: deliveryDetails.address,
-                    landmark: deliveryDetails.landmark,
-                    city: deliveryDetails.city,
-                    state: deliveryDetails.state,
-                    addressType: deliveryDetails.addressType || "Home",
-                };
-
-                const updatedAddresses = [...addresses, newAddress];
-
-                localStorage.setItem(
-                    ADDRESSES_KEY,
-                    JSON.stringify(updatedAddresses)
-                );
-
-                // Make the first saved address the default address
-                if (addresses.length === 0) {
-                    localStorage.setItem(
-                        DEFAULT_ADDRESS_KEY,
-                        newAddress.id
-                    );
-                }
-            }
-
-            // Create demo order
-            const demoOrder = {
-                orderId: `4B-${Date.now()}`,
-                customer: deliveryDetails,
-                items: cartItems,
-                subtotal,
-                shipping,
-                total,
-                status: "Processing",
-                createdAt: new Date().toISOString(),
+        let checkoutDetails;
+        if (!useNewAddress && selectedAddress && user) {
+            checkoutDetails = {
+                addressId: selectedAddress.id,
+                email,
+            };
+        } else {
+            const deliveryAddress = {
+                fullName: formData.fullName.trim(),
+                phone: formData.phone.trim(),
+                pincode: formData.pincode.trim(),
+                addressLine: formData.address.trim(),
+                landmark: formData.landmark.trim(),
+                city: formData.city.trim(),
+                state: formData.state.trim(),
+                addressType: "Home",
             };
 
-            // Save the demo order for the Order Success page
-            sessionStorage.setItem(
-                "4b-demo-order",
-                JSON.stringify(demoOrder)
-            );
+            if (!deliveryAddress.fullName) {
+                setError("Please enter the recipient's full name.");
+                return;
+            }
+            if (!/^[6-9]\d{9}$/.test(deliveryAddress.phone)) {
+                setError("Please enter a valid 10-digit Indian mobile number.");
+                return;
+            }
+            if (!/^\d{6}$/.test(deliveryAddress.pincode)) {
+                setError("Please enter a valid 6-digit PIN code.");
+                return;
+            }
+            if (!deliveryAddress.addressLine || !deliveryAddress.city || !deliveryAddress.state) {
+                setError("Please complete all required delivery address fields.");
+                return;
+            }
+            checkoutDetails = { deliveryAddress, email };
+        }
 
-            // Save the demo order in My Orders history
-            const existingOrders = JSON.parse(
-                localStorage.getItem("4b-demo-orders") || "[]"
-            );
-
-            const safeOrders = Array.isArray(existingOrders)
-                ? existingOrders
-                : [];
-
-            localStorage.setItem(
-                "4b-demo-orders",
-                JSON.stringify([demoOrder, ...safeOrders])
-            );
-
+        setIsSubmitting(true);
+        try {
+            const order = await api.orders.checkout(checkoutDetails);
+            if (user && !user.defaultAddressId && order.deliveryAddress?.id) {
+                setDefaultAddressId(order.deliveryAddress.id);
+            }
             clearBag();
-            navigate("/order-success");
-
-        } catch (error) {
-            console.error("Unable to save checkout data:", error);
-            setError("We couldn't save your order. Please try again.");
+            navigate("/order-success", {
+                state: { order: toStorefrontOrder(order) },
+            });
+        } catch (requestError) {
+            setError(requestError.message || "We couldn't place your order. Please try again.");
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
+
+    if (cartLoading || authLoading || (user && addressesLoading)) {
+        return (
+            <main className="min-h-screen bg-[#f8f7f4] px-5 py-24 text-center text-sm text-neutral-500">
+                Loading checkout…
+            </main>
+        );
+    }
 
     if (cartItems.length === 0) {
         return (
@@ -483,7 +392,7 @@ function Checkout() {
                                             type="email"
                                             name="email"
                                             autoComplete="email"
-                                            value={formData.email}
+                                            value={formData.email || user?.email || ""}
                                             onChange={handleChange}
                                             placeholder="you@example.com"
                                             className="w-full border border-neutral-300 bg-white px-4 py-3.5 text-sm outline-none focus:border-black"
@@ -625,15 +534,15 @@ function Checkout() {
 
                                 <button
                                     type="submit"
+                                    disabled={isSubmitting}
                                     className="flex w-full items-center justify-center gap-2 bg-black px-6 py-4 text-xs font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-neutral-800"
                                 >
                                     <LockKeyhole size={15} />
-                                    Place Demo Order
+                                    {isSubmitting ? "Placing Order…" : "Place Order"}
                                 </button>
 
                                 <p className="text-xs leading-5 text-neutral-500">
-                                    Demo only. No real payment will be taken, and no order
-                                    is sent to a server.
+                                    Payment is not enabled. Your order will be recorded without a charge.
                                 </p>
                             </form>
                         )}
@@ -657,7 +566,7 @@ function Checkout() {
                                         type="email"
                                         name="email"
                                         autoComplete="email"
-                                        value={formData.email}
+                                        value={formData.email || user?.email || ""}
                                         onChange={handleChange}
                                         placeholder="you@example.com"
                                         className="w-full border border-neutral-300 bg-white px-4 py-3.5 text-sm outline-none focus:border-black"
@@ -672,15 +581,15 @@ function Checkout() {
 
                                 <button
                                     type="submit"
+                                    disabled={isSubmitting}
                                     className="flex w-full items-center justify-center gap-2 bg-black px-6 py-4 text-xs font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-neutral-800"
                                 >
                                     <LockKeyhole size={15} />
-                                    Place Demo Order
+                                    {isSubmitting ? "Placing Order…" : "Place Order"}
                                 </button>
 
                                 <p className="text-xs leading-5 text-neutral-500">
-                                    Demo only. No real payment will be taken, and no order
-                                    is sent to a server.
+                                    Payment is not enabled. Your order will be recorded without a charge.
                                 </p>
                             </form>
                         )}
